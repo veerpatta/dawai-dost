@@ -74,3 +74,5 @@ streamlit run app.py
 
 Copy `my_keys.example.env` to `my_keys.env` and add your own Gemini key for “Read with AI”. Without a key you type the name yourself; everything else works.
  On Windows you can also double-click `1_install.bat` and then `2_start.bat`.
+
+_The live site deploys automatically from the `website/` folder of this repo (Vercel)._
