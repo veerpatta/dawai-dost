@@ -1,4 +1,5 @@
 // DAWAI DOST - the brain (runs on the server, keys never reach the phone)
+import { claudeRead, claudeModel } from "./claude.js";
 
 export const USES = {
   "Blood pressure": "ब्लड प्रेशर",
@@ -48,15 +49,34 @@ const READ_MODELS = (wanted) => [...new Set([wanted, env("GEMINI_MODEL"), "gemin
 const TTS_MODELS = () => [env("GEMINI_TTS_MODEL"), "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"].filter(Boolean);
 const EL_VOICE = () => env("ELEVENLABS_VOICE_ID", "Sxk6njaoa7XLsAFT7WcN"); // "Amit Gupta": young male, Hindi
 
+// ---------- WHO CAN READ A PACK ----------
+// Tried in this order. If one fails or has run out of credit, the next one gets a try:
+// OpenAI first (fastest and steadiest), then Gemini (paid key, then free key), then Claude.
+// A provider with no key is skipped.
+const GEMINI_KEYS = () => [env("GEMINI_API_KEY"), env("GEMINI_API_KEY_FREE")].filter(Boolean);
+export const readers = () => [
+  env("OPENAI_API_KEY") && "openai",
+  env("GEMINI_API_KEY") && "gemini",
+  env("GEMINI_API_KEY_FREE") && "gemini-free",
+  env("ANTHROPIC_API_KEY") && "claude",
+].filter(Boolean);
+
 export const status = () => ({
-  ai: !!env("GEMINI_API_KEY"),
-  voice: env("ELEVENLABS_API_KEY") ? "elevenlabs" : env("GEMINI_API_KEY") ? "gemini" : "browser",
+  ai: readers().length > 0,
+  readers: readers(),
+  voice: env("ELEVENLABS_API_KEY") ? "elevenlabs" : GEMINI_KEYS().length ? "gemini" : env("OPENAI_API_KEY") ? "openai" : "browser",
 });
 
-async function gemini(model, body) {
+// Each AI call gets at most 15 seconds. A call that hangs gives up, and the next reader takes over,
+// so a scan never freezes in front of the user.
+const LIMIT_MS = () => parseInt(env("AI_TIME_LIMIT_MS", "15000"), 10) || 15000;
+const limit = () => AbortSignal.timeout(LIMIT_MS());
+const TIMED_OUT = /TimeoutError|aborted due to timeout|timed out/i;
+
+async function gemini(model, body, key = env("GEMINI_API_KEY")) {
   const reply = await fetch(`${GEMINI_URL()}/v1beta/models/${model}:generateContent`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
+    method: "POST", signal: limit(),
+    headers: { "content-type": "application/json", "x-goog-api-key": key },
     body: JSON.stringify(body),
   });
   if (!reply.ok) throw new Error(`Gemini ${model} said ${reply.status}: ${(await reply.text()).slice(0, 160)}`);
@@ -68,10 +88,10 @@ async function gemini(model, body) {
 // the one that worked for that model.
 const THINK = [{ thinkingConfig: { thinkingBudget: 0 } }, { thinkingConfig: { thinkingLevel: "minimal" } }, { thinkingConfig: { thinkingLevel: "low" } }, {}];
 const thinkChoice = {};
-async function quick(model, contents) {
+async function quick(model, contents, key) {
   for (let i = thinkChoice[model] ?? 0; i < THINK.length; i++) {
     try {
-      const answer = await gemini(model, { contents, generationConfig: { responseMimeType: "application/json", temperature: 0, ...THINK[i] } });
+      const answer = await gemini(model, { contents, generationConfig: { responseMimeType: "application/json", temperature: 0, ...THINK[i] } }, key);
       thinkChoice[model] = i;
       return answer;
     } catch (problem) {
@@ -113,25 +133,110 @@ export function parseReply(text) {
   };
 }
 
-export async function ping() {
-  const answer = await quick(READ_MODELS()[0], [{ parts: [{ text: 'Reply with exactly this JSON: {"name":"ok"}' }] }]);
-  return parseReply(textOf(answer))?.name === "ok";
-}
-
-export async function readPhotos(photos, wanted) {
-  const started = Date.now();
-  const parts = photos.map((data) => ({ inline_data: { mime_type: "image/jpeg", data } }));
-  const contents = [{ parts: [...parts, { text: QUESTION }] }];
+// Gemini: the fast model first, then the stronger one if no name was read.
+async function geminiRead(contents, key, wanted) {
   let best = null, lastProblem = null;
   for (const model of READ_MODELS(wanted)) {
     try {
-      const guess = parseReply(textOf(await quick(model, contents)));
+      const guess = parseReply(textOf(await quick(model, contents, key)));
       if (guess) best = { guess, model };
       if (guess && guess.name) break; // a name was read: no need to ask a second model
-    } catch (problem) { lastProblem = problem; }
+    } catch (problem) {
+      lastProblem = problem;
+      if (/ said (401|402|403|429)/.test(problem.message) || TIMED_OUT.test(problem.name + " " + problem.message)) break; // key or credit problem, or a hang: hand over to the next reader
+    }
   }
   if (!best) throw lastProblem || new Error("the AI reply could not be understood");
-  return { ...best, ms: Date.now() - started };
+  return best;
+}
+
+// OpenAI: used only when OPENAI_API_KEY is set.
+// The key's project may allow only some models, so a model it refuses (403/404) passes to the next.
+// Some models refuse extra settings; if they do (a 400), ask once more without them.
+const OPENAI_MODELS = () => [...new Set([env("OPENAI_MODEL"), "gpt-5-mini-2025-08-07", "gpt-5-nano", "gpt-5-mini"].filter(Boolean))];
+async function openaiRead(photos) {
+  let lastProblem;
+  for (const model of OPENAI_MODELS()) {
+    const base = {
+      model, response_format: { type: "json_object" },
+      messages: [{ role: "user", content: [
+        ...photos.map((data) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${data}` } })),
+        { type: "text", text: QUESTION + "\nReply with the JSON object only." },
+      ] }],
+    };
+    let reply;
+    for (const extra of [{ reasoning_effort: "minimal" }, {}]) {
+      reply = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST", signal: limit(),
+        headers: { "content-type": "application/json", authorization: `Bearer ${env("OPENAI_API_KEY")}` },
+        body: JSON.stringify({ ...base, ...extra }),
+      });
+      if (reply.status !== 400) break;
+    }
+    if (reply.status === 403 || reply.status === 404) { lastProblem = new Error(`OpenAI ${model} said ${reply.status}: ${(await reply.text()).slice(0, 160)}`); continue; }
+    if (!reply.ok) throw new Error(`OpenAI ${model} said ${reply.status}: ${(await reply.text()).slice(0, 160)}`);
+    const answer = await reply.json();
+    const guess = parseReply(answer?.choices?.[0]?.message?.content);
+    if (!guess) throw new Error("the OpenAI reply could not be understood");
+    return { guess, model: "openai:" + model };
+  }
+  throw lastProblem || new Error("no OpenAI model answered");
+}
+
+async function claudeReadPack(photos) {
+  const guess = parseReply(await claudeRead(photos, QUESTION));
+  if (!guess) throw new Error("the Claude reply could not be understood");
+  return { guess, model: "claude:" + claudeModel() };
+}
+
+async function readWith(reader, photos, wanted) {
+  const parts = photos.map((data) => ({ inline_data: { mime_type: "image/jpeg", data } }));
+  const contents = [{ parts: [...parts, { text: QUESTION }] }];
+  if (reader === "gemini") return geminiRead(contents, env("GEMINI_API_KEY"), wanted);
+  if (reader === "gemini-free") {
+    const r = await geminiRead(contents, env("GEMINI_API_KEY_FREE"), wanted);
+    return { ...r, model: "free:" + r.model };
+  }
+  if (reader === "openai") return openaiRead(photos);
+  if (reader === "claude") return claudeReadPack(photos);
+  throw new Error("unknown reader " + reader);
+}
+
+// A reader that just ran out of credit is skipped for 10 minutes, so the demo stays fast.
+const resting = {};
+const OUT_OF_CREDIT = /said (402|429)|credit|quota|billing|insufficient/i;
+
+export async function readPhotos(photos, wanted, only) {
+  const started = Date.now();
+  const tried = [];
+  const list = only ? [only] : readers();
+  for (const reader of list) {
+    const someoneAwake = list.slice(list.indexOf(reader) + 1).some((r) => !(resting[r] > Date.now()));
+    if (!only && resting[reader] > Date.now() && someoneAwake) { tried.push(reader + ": resting (out of credit)"); continue; }
+    try {
+      // A reader that answered is the answer, even if it saw no name (then the pack must come closer).
+      return { ...(await readWith(reader, photos, wanted)), tried, ms: Date.now() - started };
+    } catch (problem) {
+      tried.push(reader + ": " + problem.message.slice(0, 120));
+      if (OUT_OF_CREDIT.test(problem.message)) resting[reader] = Date.now() + 10 * 60_000;
+    }
+  }
+  const failure = new Error(tried.join(" | ") || "no AI key is set");
+  failure.tried = tried;
+  throw failure;
+}
+
+// Quick check that each reader answers (used by /api/selftest).
+export async function ping(reader) {
+  const t0 = Date.now();
+  try {
+    if (reader === "gemini" || reader === "gemini-free") {
+      const key = reader === "gemini" ? env("GEMINI_API_KEY") : env("GEMINI_API_KEY_FREE");
+      const answer = await quick(READ_MODELS()[0], [{ parts: [{ text: 'Reply with exactly this JSON: {"name":"ok"}' }] }], key);
+      return { ok: parseReply(textOf(answer))?.name === "ok", ms: Date.now() - t0 };
+    }
+    return { ok: false, note: "use the sample scan test for " + reader };
+  } catch (problem) { return { ok: false, problem: problem.message.slice(0, 160), ms: Date.now() - t0 }; }
 }
 
 // ---------- 2. WHICH MEDICINE ON THE SHELF IS IT? ----------
@@ -187,7 +292,7 @@ function wavFromPcm(pcm, rate) {
 
 async function elevenLabsVoice(text) {
   const reply = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${EL_VOICE()}?output_format=mp3_44100_128`, {
-    method: "POST",
+    method: "POST", signal: limit(),
     headers: { "content-type": "application/json", "xi-api-key": env("ELEVENLABS_API_KEY") },
     body: JSON.stringify({ text, model_id: env("ELEVENLABS_MODEL", "eleven_multilingual_v2") }),
   });
@@ -196,7 +301,7 @@ async function elevenLabsVoice(text) {
 }
 
 let ttsAt = 0; // the first voice model that worked is used first next time
-async function geminiVoice(text) {
+async function geminiVoice(text, key) {
   const models = TTS_MODELS();
   let lastProblem;
   for (let i = Math.min(ttsAt, models.length - 1); i < models.length; i++) {
@@ -208,7 +313,7 @@ async function geminiVoice(text) {
           responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: env("GEMINI_VOICE", "Puck") } } },
         },
-      });
+      }, key);
       const part = (answer.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData || p.inline_data);
       const sound = part && (part.inlineData || part.inline_data);
       if (!sound?.data) throw new Error(`Gemini ${model} sent no audio`);
@@ -218,19 +323,35 @@ async function geminiVoice(text) {
       if (/wav|mpeg|mp3|ogg/.test(kind)) return { audio: raw, type: kind.split(";")[0], provider: "gemini:" + model };
       const rate = parseInt((kind.match(/rate=(\d+)/) || [])[1] || "24000", 10);
       return { audio: wavFromPcm(raw, rate), type: "audio/wav", provider: "gemini:" + model };
-    } catch (problem) { lastProblem = problem; }
+    } catch (problem) {
+      lastProblem = problem;
+      if (/ said (401|402|403)/.test(problem.message) || TIMED_OUT.test(problem.name + " " + problem.message)) break; // key or credit problem, or a hang: try the next voice
+    }
   }
   throw lastProblem || new Error("no Gemini voice model");
 }
 
-// Try ElevenLabs first, then Gemini. If both fail the phone uses its own voice.
+async function openaiVoice(text) {
+  const reply = await fetch("https://api.openai.com/v1/audio/speech", {
+    method: "POST", signal: limit(),
+    headers: { "content-type": "application/json", authorization: `Bearer ${env("OPENAI_API_KEY")}` },
+    body: JSON.stringify({ model: env("OPENAI_TTS_MODEL", "gpt-4o-mini-tts"), voice: env("OPENAI_VOICE", "ash"), input: text, response_format: "mp3" }),
+  });
+  if (!reply.ok) throw new Error(`OpenAI voice said ${reply.status}: ${(await reply.text()).slice(0, 160)}`);
+  return { audio: Buffer.from(await reply.arrayBuffer()), type: "audio/mpeg", provider: "openai" };
+}
+
+// Try ElevenLabs, then Gemini (paid, then free key), then OpenAI. If all fail the phone uses its own voice.
 export async function speak(text) {
   const problems = [];
   if (env("ELEVENLABS_API_KEY")) {
     try { return await elevenLabsVoice(text); } catch (p) { problems.push(p.message); }
   }
-  if (env("GEMINI_API_KEY")) {
-    try { return await geminiVoice(text); } catch (p) { problems.push(p.message); }
+  for (const key of GEMINI_KEYS()) {
+    try { return await geminiVoice(text, key); } catch (p) { problems.push(p.message); }
+  }
+  if (env("OPENAI_API_KEY")) {
+    try { return await openaiVoice(text); } catch (p) { problems.push(p.message); }
   }
   return { audio: null, problems };
 }

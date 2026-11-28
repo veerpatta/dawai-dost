@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { STARTER, USES, status, readPhotos, matchMedicine, speak, ping } from "../../../lib/brain.js";
+import { STARTER, USES, status, readers, readPhotos, matchMedicine, speak, ping } from "../../../lib/brain.js";
+import { SAMPLE_STRIP } from "../../../lib/sample.js";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -31,9 +32,25 @@ export async function GET(request, context) {
   if (action === "selftest") {
     if (query.get("run") !== "1") return json({ hint: "add ?run=1" });
     const result = { ...status() };
-    const started = Date.now();
-    try { result.read_test = (await ping()) ? "ok" : "odd reply"; } catch (problem) { result.read_test = problem.message; }
-    result.read_ms = Date.now() - started;
+    // Each reader on its own: Gemini gets a tiny text ping; with &scan=1 every reader also reads a drawn test strip.
+    result.readers_test = {};
+    for (const reader of readers()) {
+      const entry = await ping(reader);
+      if (query.get("scan") === "1") {
+        const t0 = Date.now();
+        try {
+          const read = await readPhotos([SAMPLE_STRIP], undefined, reader);
+          entry.scan = { name: read.guess.name, strength: read.guess.strength, expiry: `${read.guess.expiry_month}/${read.guess.expiry_year}`, use: read.guess.use, model: read.model, ms: Date.now() - t0 };
+        } catch (problem) { entry.scan = { problem: problem.message.slice(0, 200), ms: Date.now() - t0 }; }
+      }
+      result.readers_test[reader] = entry;
+    }
+    // The real chain, as the app uses it.
+    if (query.get("scan") === "1") {
+      const t0 = Date.now();
+      try { const read = await readPhotos([SAMPLE_STRIP]); result.chain_scan = { name: read.guess.name, model: read.model, tried: read.tried, ms: Date.now() - t0 }; }
+      catch (problem) { result.chain_scan = { problem: problem.message.slice(0, 300), ms: Date.now() - t0 }; }
+    }
     try {
       const page = await (await fetch(new URL("/app.js", request.url))).text();
       result.page_sha1 = createHash("sha1").update(page).digest("hex");
@@ -60,11 +77,11 @@ export async function POST(request, context) {
     let read;
     try { read = await readPhotos(photos, wanted); }
     catch (problem) { return json({ status: "error", message: "The AI could not be reached. Try again.", detail: problem.message }); }
-    const { guess, model, ms } = read;
+    const { guess, model, ms, tried } = read;
     if (!guess || !guess.name) return json({ status: "unread", message: "The AI could not read a medicine name. Hold the pack closer.", model, ms });
-    if (action === "read") return json({ status: "ok", guess, model, ms });
+    if (action === "read") return json({ status: "ok", guess, model, ms, tried });
     const shelf = Array.isArray(body.shelf) ? body.shelf.slice(0, 300) : [];
-    return json({ ...matchMedicine(guess, shelf), guess, model, ms });
+    return json({ ...matchMedicine(guess, shelf), guess, model, ms, tried });
   }
   return json({ error: "not found" }, 404);
 }
