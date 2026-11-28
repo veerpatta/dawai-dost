@@ -1,0 +1,10 @@
+my_keys.env
+.env
+*.env
+!my_keys.example.env
+data/
+__pycache__/
+node_modules/
+.next/
+yamnet.tflite
+.vercel

@@ -1,0 +1,7 @@
+streamlit>=1.52
+google-genai
+qrcode[pil]
+pillow
+opencv-python-headless
+python-dotenv
+requests

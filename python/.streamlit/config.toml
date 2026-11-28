@@ -1,0 +1,6 @@
+# Bigger letters, so Dadaji can see the screen easily.
+[theme]
+baseFontSize = 20
+
+[browser]
+gatherUsageStats = false

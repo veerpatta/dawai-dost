@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f4c4a">
+<title>Dawai Dost</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header><h1>💊 Dawai Dost</h1><span id="dot">…</span></header>
+<nav>
+  <button data-go="scan"><span>📷</span>Dadaji</button>
+  <button data-go="shelf"><span>🗄️</span>Almaari</button>
+  <button data-go="add"><span>➕</span>Dawai Jodo</button>
+</nav>
+<main>
+
+<section id="scan">
+  <div class="cols">
+    <div>
+      <div class="cam" id="c1"><video id="v1" playsinline muted></video><div class="frame"></div><div class="sweep"></div><button class="flip" data-v="v1" title="Switch camera">🔄</button><div class="tip">Show the name on the pack</div></div>
+      <input type="file" id="f1" accept="image/*" capture="environment" hidden>
+      <button class="big" id="scanBtn">🔍 Yeh kaun si dawai hai?</button>
+      <p class="note">🤖 Read by AI. AI can be wrong, so always check the real pack and ask your doctor.</p>
+    </div>
+    <div id="result"><div class="card hint"><b>Show a medicine to the camera</b><br>Keep the name and its number inside the dashed frame, then press the yellow button.<span class="wide"> On a laptop you can also press the space bar.</span></div></div>
+  </div>
+</section>
+
+<section id="shelf">
+  <h2>Almaari <span class="small" id="count"></span></h2>
+  <div id="list"></div>
+  <div class="card">
+    <label>Who is this app for?</label>
+    <select id="who"><option>दादाजी</option><option>दादीजी</option><option>नानाजी</option><option>नानीजी</option></select>
+    <div class="row" style="margin-top:12px"><button id="warm">⚡ Prepare all voices</button><button id="restore">↺ Put back the starter medicines</button></div>
+    <div class="small" id="warmMsg" style="margin-top:8px"></div>
+    <p class="note">Medicines are saved only on this device.</p>
+  </div>
+</section>
+
+<section id="add">
+  <h2>Dawai Jodo</h2>
+  <div class="cols">
+    <div class="card">
+      <b>1 · Take 3 or 4 photos</b> <span class="small">front, back, expiry side</span>
+      <div class="cam" style="margin-top:10px"><video id="v2" playsinline muted></video><button class="flip" data-v="v2" title="Switch camera">🔄</button><div class="tip">Name side first, then the expiry side</div></div>
+      <input type="file" id="f2" accept="image/*" capture="environment" hidden>
+      <button class="main" id="shot" style="width:100%">📸 Take photo (0 of 4)</button>
+      <div class="thumbs" id="thumbs"></div>
+      <div class="row"><button id="readBtn" disabled>🤖 Read with AI</button><button id="clearBtn">Start again</button></div>
+      <div class="small" id="readMsg" style="margin-top:8px"></div>
+    </div>
+    <div>
+      <div class="card">
+        <b>2 · Check with the real pack</b>
+        <label>Medicine name</label><input id="aName" placeholder="like Telma 40">
+        <label>Strength</label><input id="aStrength" placeholder="like 40 mg">
+        <div class="row"><div><label>Expiry month</label><select id="aM"></select></div><div><label>Expiry year</label><select id="aY"></select></div></div>
+      </div>
+      <div class="card">
+        <b>3 · From the doctor's prescription</b> <span class="small">AI may suggest the use; you confirm it</span>
+        <label>What is it for?</label><select id="aUse"></select>
+        <input id="aOther" placeholder="Type in Hindi, like: घुटनों का दर्द" style="display:none;margin-top:8px">
+        <label>When?</label><div class="pick" id="aWhen"></div>
+        <label>With food?</label><select id="aFood"><option value="">Not sure</option><option>After food</option><option>Before food</option></select>
+        <label>How much?</label><select id="aDose"><option value="">As the doctor said</option><option>1 tablet</option><option>2 tablets</option><option>Half tablet</option><option>1 spoon</option></select>
+      </div>
+      <button class="big" id="saveBtn">💾 Save this medicine</button>
+    </div>
+  </div>
+</section>
+<p class="note" style="text-align:center;font-size:15px;margin:20px 0 4px">Made with ❤️ by your grandson <b>Pujit Kothari</b></p>
+</main>
+<div id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

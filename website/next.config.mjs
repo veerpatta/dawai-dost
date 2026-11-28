@@ -1,0 +1,6 @@
+// The whole screen is one plain HTML file (public/app.html). Show it at the home address.
+export default {
+  async rewrites() {
+    return [{ source: "/", destination: "/app.html" }];
+  },
+};
