@@ -1,0 +1,13 @@
+DAWAI DOST - credits
+
+Offline eye: RapidOCR (Apache 2.0, https://github.com/RapidAI/RapidOCR) with PaddleOCR models (Apache 2.0).
+Installed by 1_install.bat. Runs on this laptop, no internet needed after install.
+
+Test photos: ExpDate dataset "Products-Real", A. C. Seker and S. C. Ahn, "A generalized framework for
+recognition of expiration dates on product packages using fully convolutional networks",
+Expert Systems with Applications, 2022. Licensed CC BY 4.0. https://felizang.github.io/expdate
+(1,102 photos used to tune our date finder, 655 kept apart for the test.)
+
+AI reading (needs internet): Google Gemini. Online version: Google Gemini + Anthropic Claude.
+
+This app is a school project. It is a helper, not a doctor. Always check the real pack.

@@ -12,6 +12,7 @@ What the brain can do:
   5. Make and read QR stickers (works without internet)
   6. Keep the voice files      (recorded, or made by a voice service)
   7. Keep a report card of the AI's mistakes
+  8. Read the DATE without internet (offline eye + our own date rules)   <- NEW 14 Dec
 """
 
 import calendar
@@ -293,6 +294,7 @@ Do not give any dose.
 # These rules decide which one is the expiry, so MFG is never read as EXP.
 # ---------------------------------------------------------------
 EXP_WORDS = re.compile(r"\b(exp|expiry|expires?|e\.?\s?d\.?|use\s*(before|by)|best\s*before|bb|"
+                       r"(best\s*if\s*)?used\s*by|"
                        r"valid\s*(up\s*)?(to|till)|u\.?b\.?)\b", re.I)
 MFG_WORDS = re.compile(r"\b(mfg|mfd|mf|mft|manuf\w*|mfg\.?\s*d\w*|d\.?\s?o\.?\s?m\.?|pkd|packed|"
                        r"p\.?\s?d\.?|date\s*of\s*(mfg|manuf\w*))\b", re.I)
@@ -514,6 +516,187 @@ def read_medicine_photos(photos):
     if guess is None or not guess["name"]:
         return None, "The AI could not read this photo. Type the details yourself."
     return guess, "The AI has filled the boxes below. CHECK every box with the real pack!"
+
+
+# ---------------------------------------------------------------
+# 4c. READ THE DATE WITHOUT INTERNET  (new, 14 Dec 2026)
+# An "offline eye" (RapidOCR, a free reading model, 30 MB, runs on THIS laptop)
+# turns the photo into lines of text. Then OUR code finds the dates in that text,
+# finds the word printed next to each date (EXP or MFG), and the same rules as
+# above (decide_dates) choose the expiry. We tested and tuned this on 1,767 real
+# pack photos from the internet (ExpDate dataset, CC BY 4.0).
+# ---------------------------------------------------------------
+MONTH_NAMES = {m: i + 1 for i, m in enumerate("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split())}
+_MON = r"(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*"
+_GAP = r"\s*[./,\-]\s*|\s+"
+# The ways a date is printed on packs (found in the real photos). Order matters: longest first.
+DATE_PATTERNS = [
+    (rf"(20\d\d)(?:{_GAP})?(\d\d)(?:{_GAP})(\d{{1,2}})", "year-month-day"),        # 2021.08.03
+    (rf"(20\d\d)(?:{_GAP})(\d{{1,2}})(?:{_GAP})(\d{{1,2}})", "year-month-day"),     # 2021.8.3
+    (r"(20[1-4]\d)(0[1-9]|1[0-2])([0-2]\d|3[01])", "year-month-day"),             # 20210611
+    (rf"(20\d\d)(?:{_GAP})?{_MON}(?:{_GAP})?(\d{{1,2}})", "year-MON-day"),         # 2022/JUN/14
+    (rf"(\d{{1,2}})(?:{_GAP})(\d{{1,2}})(?:{_GAP})(20\d\d)", "day-month-year"),     # 23.07.2022
+    (rf"(\d{{1,2}})(?:{_GAP})?{_MON}(?:{_GAP})?(20\d\d|\d\d)", "day-MON-year"),    # 29 NOV 2021
+    (rf"{_MON}(?:{_GAP})?(\d{{1,2}})(?:{_GAP})(20\d\d|\d\d)", "MON-day-year"),     # MAR 22 21
+    (rf"(\d\d)(?:{_GAP})(\d\d)(?:{_GAP})(\d\d)", "two-ways"),                      # 21.05.26
+    (rf"{_MON}(?:{_GAP})?(20\d\d|\d\d)", "MON-year"),                             # EXP.MAR.27
+    (rf"(\d{{1,2}})(?:{_GAP})(20\d\d)", "month-year"),                             # 03/2027
+    (rf"(20\d\d)(?:{_GAP})(\d{{1,2}})", "year-month"),                             # 2022.04
+    (r"(\d{1,2})\s*[./\-]\s*(\d\d)", "month-year"),                               # 03/27
+]
+DATE_PATTERNS = [(re.compile(r"(?<!\d)" + p + r"(?!\d)", re.I), way) for p, way in DATE_PATTERNS]
+_offline_eye = None
+
+
+def load_offline_eye():
+    """Load the offline reading model once. Returns None if it is not installed."""
+    global _offline_eye
+    if _offline_eye is None:
+        try:
+            from rapidocr import RapidOCR
+            _offline_eye = RapidOCR(params={"Global.log_level": "error"})
+        except Exception:
+            _offline_eye = False
+    return _offline_eye or None
+
+
+def fix_look_alikes(text):
+    """The eye mixes up O and 0, I and 1, S and 5 ... Fix a single letter stuck to a number
+    (so "1O/2026" becomes "10/2026", but "FEB2022" stays "FEB2022")."""
+    text = text.upper()
+    for letter, number in (("O", "0"), ("D", "0"), ("I", "1"), ("L", "1"), ("|", "1"),
+                           ("S", "5"), ("B", "8"), ("Z", "2")):
+        letter = re.escape(letter)
+        text = re.sub(rf"(?<=\d){letter}(?![A-Z])|(?<![A-Z]){letter}(?=\d)", number, text)
+    return text
+
+
+def date_from_parts(parts, way):
+    """Turn the pieces of one printed date into (month, year, year_is_unsure)."""
+    if way == "MON-day-year":
+        parts, way = [parts[1], parts[0], parts[2]], "day-MON-year"
+    if way == "year-MON-day":
+        return MONTH_NAMES.get(parts[1][:3]), int(parts[0]), False
+    if way in ("day-MON-year", "MON-year"):
+        return MONTH_NAMES.get(parts[-2][:3]), int(parts[-1]), False
+    if way == "year-month-day":
+        return int(parts[1]), int(parts[0]), False
+    if way == "day-month-year":
+        return int(parts[1]), int(parts[2]), False
+    if way == "month-year":
+        return int(parts[0]), int(parts[1]), False
+    if way == "year-month":
+        return int(parts[1]), int(parts[0]), False
+    # "two-ways": 21.05.26 is 21 May 2026 in India but 2021 May 26 in Korea.
+    a, b, c = (int(x) for x in parts)
+    if a > 31:
+        return b, a, False
+    if c > 31:
+        return b, c, False
+    return b, c, a != c          # the month is sure, the YEAR is not
+
+
+def dates_in_line(text):
+    """Every date in one line of text, with the words just before it (its label)."""
+    text = fix_look_alikes(text)
+    found, used = [], []
+    for pattern, way in DATE_PATTERNS:
+        for match in pattern.finditer(text):
+            if any(a < match.end() and match.start() < b for a, b in used):
+                continue                              # this part was already read as a date
+            month, year, unsure = date_from_parts(match.groups(), way)
+            if not month or not 1 <= month <= 12:
+                continue
+            used.append((match.start(), match.end()))
+            found.append({"month": month, "year": year, "unsure_year": unsure,
+                          "at": (match.start(), match.end())})
+    found.sort(key=lambda d: d["at"])
+    end = 0
+    for date in found:                                # label = text between the last date and this one
+        date["label"] = text[end:date["at"][0]].strip()
+        end = date.pop("at")[1]
+    return found
+
+
+def label_nearby(box, lines):
+    """No word before the date? Use the nearest text box to its LEFT or just ABOVE it
+    (on many strips "EXP." is printed above the date)."""
+    left_x, top_y = min(p[0] for p in box), min(p[1] for p in box)
+    height = max(p[1] for p in box) - top_y
+    best, best_gap = "", 1e9
+    for text, other in lines:
+        if other is box or dates_in_line(text):
+            continue
+        o_left, o_right = min(p[0] for p in other), max(p[0] for p in other)
+        o_top, o_bottom = min(p[1] for p in other), max(p[1] for p in other)
+        is_left = abs(o_top - top_y) < height and o_right <= left_x + height and left_x - o_right < 6 * height
+        is_above = 0 <= top_y - o_bottom < 1.5 * height and o_left < left_x + 4 * height
+        gap = (left_x - o_right) if is_left else (top_y - o_bottom) * 2
+        if (is_left or is_above) and gap < best_gap:
+            best, best_gap = text, gap
+    return best
+
+
+def read_text_offline(photo_bytes):
+    """The offline eye reads one photo. Returns a list of (text, box)."""
+    eye = load_offline_eye()
+    if eye is None:
+        return []
+    result = eye(photo_bytes)
+    if not result.txts:
+        return []
+    return [(text, [list(point) for point in box]) for text, box in zip(result.txts, result.boxes)]
+
+
+def find_dates_offline(lines):
+    found = []
+    for text, box in lines:
+        for date in dates_in_line(text):
+            if not re.search(r"[A-Z]{2}", date["label"]):
+                date["label"] = (date["label"] + " " + label_nearby(box, lines)).strip()
+            found.append(date)
+    return found
+
+
+def read_dates_offline(photos, today=None):
+    """Read the expiry date from 1-3 photos WITHOUT internet.
+    Returns the same answer as decide_dates, plus "seen" = every date the eye found."""
+    if load_offline_eye() is None:
+        return None
+    found = []
+    for photo in photos:
+        for turn in (0, 180, 90, 270):                # the strip may be upside down or sideways
+            dates = find_dates_offline(read_text_offline(turned_copies(photo, [turn])[0]))
+            found += dates
+            if dates and turn == 0:
+                break                                 # found dates the right way up: no need to turn
+    answer = decide_dates({"dates": found}, today)
+    exp = answer["expiry"]
+    if exp and any(d["unsure_year"] and d["month"] == exp["month"] and d["year"] % 100 == exp["year"] % 100
+                   for d in found):
+        answer["sure"] = False                        # 21.05.26 could be 2021 or 2026: we do not guess
+        answer["note"] = (answer["note"] + " The year could be read two ways.").strip()
+    seen = []
+    for d in found:
+        year = d["year"] + 2000 if d["year"] < 100 else d["year"]
+        text = f"{d['month']:02d}/{year}"
+        if text not in seen:
+            seen.append(text)
+    answer["seen"] = seen
+    return answer
+
+
+def offline_dates_line(answer):
+    """One English line for the screen."""
+    if answer is None:
+        return "The offline reader is not installed. Run 1_install.bat once (with internet)."
+    if answer["sure"] and answer["expiry"]:
+        mfg = f"MFG {show_date(answer['mfg'])} · " if answer["mfg"] else ""
+        return f"📅 Read without internet: {mfg}EXP {show_date(answer['expiry'])}. Check it with the pack."
+    if answer["seen"]:
+        return ("📅 Dates I can see: " + ", ".join(answer["seen"]) + ". I am NOT sure which one is the expiry, "
+                "so please choose it yourself. " + answer["note"])
+    return "📅 I could not see any date. Turn the pack so the EXP date faces the camera, in good light."
 
 
 def dates_line(guess):

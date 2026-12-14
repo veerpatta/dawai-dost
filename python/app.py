@@ -153,6 +153,7 @@ def forget_ai_answer():
     """New photos mean the old AI answer is no longer about this pack."""
     st.session_state.guess = None
     st.session_state.ai_message = ""
+    st.session_state.offline_line = ""
 
 
 def saved_view(med, who):
@@ -232,6 +233,18 @@ def add_screen():
                 st.session_state.f_year = guess["expiry_year"]
             if guess["use"]:  # the AI only suggests the use; the person confirms it in Step 4
                 st.session_state.f_use = guess["use"]
+
+    # NEW: the date can also be read WITHOUT internet (offline eye + our own date rules)
+    if st.button("📅 Read the date without internet", disabled=not photos):
+        with st.spinner("The offline eye is reading the dates..."):
+            answer = brain.read_dates_offline(photos)
+        st.session_state.offline_line = brain.offline_dates_line(answer)
+        if answer and answer["sure"] and answer["expiry"]:   # only a date we are SURE about is filled in
+            st.session_state.f_month = answer["expiry"]["month"]
+            if answer["expiry"]["year"] in year_choices():
+                st.session_state.f_year = answer["expiry"]["year"]
+    if st.session_state.get("offline_line"):
+        st.info(st.session_state.offline_line)
 
     guess = st.session_state.get("guess")
     if st.session_state.get("ai_message"):
