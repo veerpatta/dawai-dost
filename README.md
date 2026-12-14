@@ -76,3 +76,11 @@ Copy `my_keys.example.env` to `my_keys.env` and add your own Gemini key for “R
  On Windows you can also double-click `1_install.bat` and then `2_start.bat`.
 
 _The live site deploys automatically from the `website/` folder of this repo (Vercel)._
+
+## New (14 Dec 2026): read the expiry date without internet
+`read_dates_offline` in `python/dawai_brain.py`: a free offline reading model (RapidOCR) reads the
+text, our own code finds the dates and the EXP/MFG word next to each one, and the same
+`decide_dates` rules choose the expiry. Tested on 655 real pack photos it had never seen
+(ExpDate dataset, CC BY 4.0): wrong expiry filled in 3.8% before, 0.2% after; the real expiry
+was among the dates found in 85% of photos. Details: `python/testing/TEST_RESULTS.md`.
+The website version still reads with Gemini + Claude online.
