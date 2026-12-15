@@ -22,12 +22,16 @@ function expiry(m){
   if(days <= 30) return {state:"soon", label:"⚠️ Expires in "+days+" days ("+date+")"};
   return {state:"ok", label:"✅ Good till "+date};
 }
+function howToTake(m){
+  const time = [(m.when||[]).map((t)=>TIMES[t]).join(" और "), FOOD[m.food]||""].filter(Boolean).join(" ");
+  return DOSE[m.dose] ? `${time} ${DOSE[m.dose]}`.trim() : `${time ? time+", " : ""}डॉक्टर के बताए अनुसार लीजिए`;
+}
 function sentence(m){
   const e = expiry(m);
+  if(m.sticker && e.state !== "bad"){ const d = m.sticker, end = e.state === "none" ? "एक्सपायरी डेट पैक पर देख लीजिए।" : e.state === "soon" ? "ध्यान दीजिए, ये दवा जल्दी एक्सपायर होने वाली है।" : `ये दवा ${MONTHS[d.m-1]} ${d.y} तक ठीक है।`;
+    return `${d.w}, ये ${d.n} है। ${d.u ? "ये "+d.u+" की दवा है। " : ""}${d.h}। ${end}`; }
   if(e.state === "bad") return `रुकिए ${who}! ये ${m.name} एक्सपायर हो गई है। इसे मत लीजिए।`;
-  const use = cfg.uses[m.use] || m.use;
-  const time = [(m.when||[]).map((t)=>TIMES[t]).join(" और "), FOOD[m.food]||""].filter(Boolean).join(" ");
-  const how = DOSE[m.dose] ? `${time} ${DOSE[m.dose]}`.trim() : `${time ? time+", " : ""}डॉक्टर के बताए अनुसार लीजिए`;
+  const use = cfg.uses[m.use] || m.use, how = howToTake(m);
   const end = e.state === "none" ? "एक्सपायरी डेट पैक पर देख लीजिए।" : e.state === "soon" ? "ध्यान दीजिए, ये दवा जल्दी एक्सपायर होने वाली है।" : `ये दवा ${MONTHS[m.expM-1]} ${m.expY} तक ठीक है।`;
   return `${who}, ये ${m.name} है। ${use ? "ये "+use+" की दवा है। " : ""}${how}। ${end}`;
 }
@@ -120,6 +124,7 @@ async function scan(){
   if(busy) return;
   unlock();
   const video = $("#v1"), photo = await takePhoto(video, $("#f1")); if(!photo) return;
+  if(await fromSticker(photo)) return;          // a "Scan me" sticker: no AI, no internet needed
   busy = true;
   const btn = $("#scanBtn"); btn.disabled = true; btn.textContent = "🤖 Dekh raha hoon…";
   $("#c1").classList.add("busy"); video.pause();
@@ -153,6 +158,43 @@ async function scan(){
   if(r.status === "unsure"){ $("#result").innerHTML = `<div class="card result"><span class="chip soon">NOT SURE</span><div class="say">${esc(unsure())}</div>${read}</div>`; return say(unsure()); }
   $("#result").innerHTML = `<div class="card"><span class="chip grey">TRY AGAIN</span><p>${esc(r.message||"Something went wrong.")}</p></div>`;
 }
+// ---------- "Scan me" stickers (15 Dec 2026) ----------
+// The whole medicine card is packed into the link after "#", so ANY phone camera can open it
+// (page /m), with no app, no login and no AI. Nothing is sent to the server: the part after # never leaves the phone.
+const CDN = {qr:"https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js", read:"https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"};
+function loadScript(src){ return new Promise((done)=>{ if(document.querySelector(`script[src="${src}"]`)) return done(); const t=document.createElement("script"); t.src=src; t.onload=done; t.onerror=done; document.head.appendChild(t); }); }
+function stickerData(m){ return {i:m.id, w:who, n:m.name, s:m.strength||"", u:cfg.uses[m.use]||m.use||"", h:howToTake(m), m:m.expM||0, y:m.expY||0, c:TINT[m.use]||"#0f4c4a"}; }
+function stickerUrl(m){
+  const bytes = new TextEncoder().encode(JSON.stringify(stickerData(m)));
+  let bin = ""; bytes.forEach((b)=>bin += String.fromCharCode(b));
+  return location.origin + "/m#d=" + btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function readStickerUrl(text){
+  const i = String(text||"").indexOf("/m#d="); if(i < 0) return null;
+  try{ const b = text.slice(i+5).replace(/-/g,"+").replace(/_/g,"/"); const bytes = Uint8Array.from(atob(b + "===".slice((b.length+3)%4)), (c)=>c.charCodeAt(0)); return JSON.parse(new TextDecoder().decode(bytes)); }catch(e){ return null; }
+}
+async function printStickers(){
+  await loadScript(CDN.qr); if(!window.qrcode) return toast("No internet: the sticker maker could not load.");
+  if(!meds.length) return toast("Almaari is empty.");
+  const cells = meds.map((m)=>{ const q = qrcode(0,"L"); q.addData(stickerUrl(m),"Byte"); q.make();
+    const e = expiry(m);
+    return `<div class="s"><div class="q">${q.createSvgTag({cellSize:4,margin:2,scalable:true})}</div><b>${esc(m.name)}</b><span>${esc(m.strength||"")}${e.state==="bad"?" · EXPIRED":""}</span><i>📱 Scan me with any phone camera</i><small>Dawai Dost · Pujit Kothari</small></div>`; }).join("");
+  const w = window.open("", "_blank"); if(!w) return toast("Allow pop-ups to print stickers.");
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Dawai Dost · Scan me stickers</title><style>body{margin:8mm;font-family:system-ui,sans-serif}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}.s{border:1.5px dashed #888;border-radius:10px;padding:4mm;text-align:center;break-inside:avoid;display:flex;flex-direction:column;gap:1mm}.q svg{width:45mm;height:45mm}b{font-size:16px}span,i{font-size:12px}small{font-size:10px;color:#666}</style><div class="g">${cells}</div><script>onload=()=>setTimeout(()=>print(),300)<\/script>`);
+  w.document.close();
+}
+async function fromSticker(photo){
+  if(!window.jsQR) return false;
+  const im = await new Promise((done)=>{ const i=new Image(); i.onload=()=>done(i); i.onerror=()=>done(null); i.src=photo; }); if(!im) return false;
+  const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im,0,0);
+  const hit = jsQR(g.getImageData(0,0,c.width,c.height).data, c.width, c.height);
+  const d = hit && readStickerUrl(hit.data); if(!d) return false;
+  const m = meds.find((x)=>x.id===d.i && x.name===d.n) || {id:d.i, name:d.n, strength:d.s, use:"", when:[], expM:d.m, expY:d.y};
+  if(!meds.includes(m)) m.sticker = d;
+  showMed(m); $("#result").firstChild.insertAdjacentHTML("beforeend", `<div class="small">📱 Read from the "Scan me" sticker. No AI, no internet needed.</div>`);
+  return true;
+}
+
 // On a laptop the space bar (or Enter) scans, so nobody has to find the mouse on stage.
 document.addEventListener("keydown", (e) => {
   if((e.key === " " || e.key === "Enter") && $("#scan").classList.contains("on") && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); scan(); }
@@ -169,6 +211,7 @@ $("#list").onclick = (ev) => {
   if(b.dataset.del){ if(b.dataset.sure){ meds = meds.filter((m)=>m.id!==b.dataset.del); keep(); drawShelf(); toast("Removed"); } else { b.dataset.sure=1; b.textContent="Tap again to remove"; } }
 };
 function addStarter(){ const have = new Set(meds.map((m)=>m.id)); cfg.starter.forEach((s)=>{ if(!have.has(s.id)) meds.push({...s}); }); keep(); }
+$("#stickers").onclick = printStickers;
 $("#restore").onclick = () => { addStarter(); drawShelf(); toast("Starter medicines are back"); };
 $("#warm").onclick = () => { unlock(); warm($("#warmMsg")); };
 $("#who").onchange = (e) => { who = localStorage.dd_who = e.target.value; drawShelf(); };
@@ -221,7 +264,7 @@ $("#scanBtn").onclick = scan;
   $("#dot").textContent = cfg.ai ? "AI ready" : "AI off";
   $("#aUse").innerHTML = `<option value="">Choose…</option>` + Object.keys(cfg.uses).map((u)=>`<option>${u}</option>`).join("") + `<option>Other</option>`;
   if(!localStorage.dd_seeded){ addStarter(); localStorage.dd_seeded = 1; }
-  resetAdd(); go("scan");
+  resetAdd(); go("scan"); loadScript(CDN.read);
   if(cfg.ai){
     await voiceFor(notAdded()); await voiceFor(unsure());
     if(matchMedia("(min-width: 900px)").matches) warm(); // a laptop on Wi-Fi: get every voice ready in the background
