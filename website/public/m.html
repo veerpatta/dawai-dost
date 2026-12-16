@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f4c4a">
+<title>Dawai Dost · Scan me</title>
+<link rel="icon" href="data:,">
+<style>
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif;background:#f3f7f6;color:#14302f}
+  header{background:#0f4c4a;color:#fff;padding:14px 18px;font-size:22px;font-weight:800}
+  main{max-width:520px;margin:0 auto;padding:16px}
+  .card{background:#fff;border-radius:18px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.1);margin-bottom:14px}
+  .tile{width:64px;height:64px;border-radius:14px;color:#fff;font-weight:800;font-size:24px;display:flex;align-items:center;justify-content:center;flex:none}
+  .top{display:flex;gap:14px;align-items:center}.name{font-size:26px;font-weight:800}.small{color:#5b6f6e;font-size:14px}
+  .chip{display:inline-block;border-radius:999px;padding:4px 12px;font-weight:700;font-size:15px;margin-top:6px}
+  .ok{background:#e3f4e6;color:#1e6b2c}.soon{background:#fff1d6;color:#8a5a00}.bad{background:#fde2e0;color:#b3261e}.grey{background:#eceff1;color:#555}
+  .say{font-size:24px;line-height:1.5;margin:16px 0;font-weight:600}
+  .stop .say{color:#b3261e}.stop{border:4px solid #b3261e}
+  button{width:100%;font-size:24px;font-weight:800;border:0;border-radius:14px;padding:18px;background:#f9c74f;color:#14302f;cursor:pointer}
+  .note{font-size:14px;color:#5b6f6e;text-align:center}
+</style>
+</head>
+<body>
+<header>💊 Dawai Dost</header>
+<main>
+  <div id="box" class="card"><p>Loading…</p></div>
+  <p class="note">This sticker holds the medicine details. Nothing is sent or saved. Always check the real pack and ask your doctor.</p>
+  <p class="note">Made by <b>Pujit Kothari</b> · Shri Veer Patta Sr Sec School, Amet</p>
+</main>
+<script>
+// A "Scan me" sticker: everything is inside the link after #, so any phone camera can open it,
+// with no app, no login and no AI. The expiry is checked on THIS phone, on TODAY's date.
+const MONTHS = ["जनवरी","फरवरी","मार्च","अप्रैल","मई","जून","जुलाई","अगस्त","सितंबर","अक्टूबर","नवंबर","दिसंबर"];
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function readSticker(hash){
+  try{
+    const b = (hash.split("d=")[1] || "").replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b + "===".slice((b.length + 3) % 4)), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }catch(e){ return null; }
+}
+function expiry(d, today){
+  if(!d.m || !d.y) return {state:"none", label:"Expiry not saved"};
+  const last = new Date(d.y, d.m, 0, 23, 59, 59), days = Math.floor((last - today) / 864e5);
+  const date = String(d.m).padStart(2, "0") + "/" + d.y;
+  if(days < 0) return {state:"bad", label:"⛔ EXPIRED (" + date + ")"};
+  if(days <= 30) return {state:"soon", label:"⚠️ Expires in " + days + " days (" + date + ")"};
+  return {state:"ok", label:"✅ Good till " + date};
+}
+// Same words as the main app's sentence(), built from the sticker.
+function sentence(d, e){
+  if(e.state === "bad") return `रुकिए ${d.w}! ये ${d.n} एक्सपायर हो गई है। इसे मत लीजिए।`;
+  const end = e.state === "none" ? "एक्सपायरी डेट पैक पर देख लीजिए।" : e.state === "soon" ? "ध्यान दीजिए, ये दवा जल्दी एक्सपायर होने वाली है।" : `ये दवा ${MONTHS[d.m - 1]} ${d.y} तक ठीक है।`;
+  return `${d.w}, ये ${d.n} है। ${d.u ? "ये " + d.u + " की दवा है। " : ""}${d.h}। ${end}`;
+}
+function speak(text){
+  try{
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.lang = "hi-IN"; u.rate = .9;
+    const v = speechSynthesis.getVoices().find((x) => /^hi/i.test(x.lang)); if(v) u.voice = v;
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+function show(){
+  const d = readSticker(location.hash), box = document.getElementById("box");
+  if(!d || !d.n){ box.innerHTML = `<p class="say">This sticker could not be read. Please scan it again.</p>`; return; }
+  const e = expiry(d, new Date()), text = sentence(d, e);
+  box.className = "card" + (e.state === "bad" ? " stop" : "");
+  box.innerHTML = `<div class="top"><div class="tile" style="background:${esc(d.c || "#0f4c4a")}">${esc(d.n.slice(0, 2).toUpperCase())}</div>
+    <div><div class="name">${esc(d.n)} <span class="small">${esc(d.s || "")}</span></div><span class="chip ${e.state === "none" ? "grey" : e.state}">${e.label}</span></div></div>
+    <div class="say">${esc(text)}</div><button id="hear">🔊 सुनिए · Tap to hear</button>`;
+  document.getElementById("hear").onclick = () => speak(text);
+}
+window.__dd = {readSticker, expiry, sentence};
+addEventListener("hashchange", show); show();
+if("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => {};
+</script>
+</body>
+</html>
