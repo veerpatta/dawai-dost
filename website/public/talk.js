@@ -3,11 +3,16 @@
 // voice AI's questions and the offline buttons, so the answer is always the same.
 // The AI never decides if a dose was taken or if a medicine is expired: this code does.
 
-const SLOTS = ["Morning", "Afternoon", "Night"];
-const SLOT_HI = {Morning:"सुबह", Afternoon:"दोपहर", Night:"रात"};
+const SLOTS = ["Morning", "Afternoon", "Evening", "Night"];
+const SLOT_HI = {Morning:"सुबह", Afternoon:"दोपहर", Evening:"शाम", Night:"रात"};
+const DAY_HI = ["रविवार","सोमवार","मंगलवार","बुधवार","गुरुवार","शुक्रवार","शनिवार"];
+const FOOD_HI = {"After food":"खाने के बाद", "Before food":"खाने से पहले"};
 
-// Morning until 12 noon, afternoon until 5 pm, then night.
-function slotNow(now){ const h = (now || new Date()).getHours(); return h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Night"; }
+// Morning until 1 pm, afternoon until 5 pm, evening until 8 pm, then night.
+function slotNow(now){ const h = (now || new Date()).getHours(); return h < 13 ? "Morning" : h < 17 ? "Afternoon" : h < 20 ? "Evening" : "Night"; }
+// m.days = [4] means "only on Thursday" (0 = Sunday). No days = every day.
+const daily = (m) => !(m.days && m.days.length);
+const todayOk = (m, now) => daily(m) || m.days.includes((now || new Date()).getDay());
 function dayKey(now){ const d = now || new Date(); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
 function clock(d){ return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0"); }
 
@@ -23,7 +28,7 @@ function plan(meds, taken, now){
   const day = (taken || {})[dayKey(now)] || {};
   const rows = [];
   for(const s of SLOTS) for(const m of meds){
-    if(!(m.when || []).includes(s)) continue;
+    if(!(m.when || []).includes(s) || !todayOk(m, now)) continue;
     rows.push({m, slot:s, at: day[m.id + "|" + s] || "", expired: expiryState(m, now) === "bad"});
   }
   return rows;
@@ -66,6 +71,7 @@ function tick(meds, taken, id, slot, who, now){
   if(!slot || slot === "now") slot = slotNow(now);
   if(!SLOTS.includes(slot)) return {ok:false, reason:"bad_time", say:"समय समझ नहीं आया।"};
   if(expiryState(m, now) === "bad") return {ok:false, reason:"expired", say:`रुकिए ${who}! ${m.name} एक्सपायर हो गई है। इसे मत लीजिए, घर वालों को बताइए।`};
+  if(!todayOk(m, now)) return {ok:false, reason:"not_today", say:`${who}, ${m.name} सिर्फ ${list(m.days.map((d)=>DAY_HI[d]))} को लेनी है, आज नहीं। मैंने टिक नहीं किया।`};
   if(!(m.when || []).includes(slot)){
     const times = (m.when || []).map((t)=>SLOT_HI[t]);
     return {ok:false, reason:"not_this_time", say: times.length ? `${m.name} टाइमटेबल में ${list(times)} की है, ${SLOT_HI[slot]} की नहीं। मैंने टिक नहीं किया।` : `${m.name} का समय टाइमटेबल में नहीं है। मैंने टिक नहीं किया।`};
@@ -76,6 +82,29 @@ function tick(meds, taken, id, slot, who, now){
   for(const old of Object.keys(taken)) if(old !== k) delete taken[old]; // keep only today
   return {ok:true, medicine:m.name, slot, at:day[key], say:`ठीक है ${who}, ${m.name} ${SLOT_HI[slot]} की दवा ले ली, लिख लिया।`};
 }
+// ---------- when should this medicine be taken? (said after a pack is shown) ----------
+// state: due (take it now) · done (already taken now) · later (not this time) · not_today · no_time · expired
+function timingFor(m, taken, who, now){
+  now = now || new Date();
+  const s = slotNow(now), food = FOOD_HI[m.food] ? " " + FOOD_HI[m.food] : "";
+  const times = (m.when || []).map((t)=>SLOT_HI[t]);
+  if(expiryState(m, now) === "bad") return {state:"expired", say:""};
+  if(!times.length) return {state:"no_time", say:"इसका समय टाइमटेबल में नहीं है। घर वालों से पूछिए।"};
+  if(!todayOk(m, now)) return {state:"not_today", say:`ये दवा सिर्फ ${list(m.days.map((d)=>DAY_HI[d]))} को लेनी है। आज ${DAY_HI[now.getDay()]} है, आज नहीं लेनी।`};
+  if(!(m.when || []).includes(s)) return {state:"later", say:`ये दवा ${list(times)} को${food} लेनी है। अभी नहीं।`};
+  const at = ((taken || {})[dayKey(now)] || {})[m.id + "|" + s];
+  if(at) return {state:"done", slot:s, at, say:`आप ये दवा आज ${SLOT_HI[s]} ${at} बजे ले चुके हैं। दोबारा मत लीजिए।`};
+  return {state:"due", slot:s, say:`ये ${SLOT_HI[s]} की दवा है, अभी लेनी है${food}।`};
+}
+const ASK_TAKEN = "क्या आपने दवाई ले ली?";
+// Dadaji's answer, said out loud. "yes", "no", or "" when it is not clear.
+function heardYesNo(text){
+  const t = String(text || "").toLowerCase();
+  if(/नहीं|नही|nahi|nahin|\bno\b|अभी नहीं/.test(t)) return "no";
+  if(/हाँ|हां|हा\b|ले ली|लेली|ले लिया|खा ली|खा लिया|haan|\bha\b|yes|ji|जी/.test(t)) return "yes";
+  return "";
+}
+
 function untick(taken, id, slot, now){ const day = taken[dayKey(now)]; if(day) delete day[id + "|" + slot]; }
 
 // Everything the voice AI may know, as plain facts. No dose advice is in here.
@@ -84,11 +113,12 @@ function todayFacts(meds, taken, who, now){
   return {
     person: who, time_now: clock(now), slot_now: slotNow(now),
     timetable: plan(meds, taken, now).map((r)=>({medicine_id:r.m.id, name:r.m.name, strength:r.m.strength||"", for:r.m.use||"", slot:r.slot, taken: !!r.at, taken_at:r.at || null, expired:r.expired})),
-    shelf: meds.map((m)=>({medicine_id:m.id, name:m.name, strength:m.strength||"", for:m.use||"", times:m.when||[], expiry: expiryState(m, now)})),
+    day_today: DAY_HI[now.getDay()],
+    shelf: meds.map((m)=>({medicine_id:m.id, name:m.name, strength:m.strength||"", for:m.use||"", times:m.when||[], only_on_days: daily(m) ? "every day" : m.days.map((d)=>DAY_HI[d]), with_food: m.food||"", expiry: expiryState(m, now)})),
     say_due_now: answerDue(meds, taken, who, now),
     say_left_today: answerLeft(meds, taken, who, now),
     say_expired: answerExpired(meds, who, now),
   };
 }
 
-if(typeof module !== "undefined") module.exports = {SLOTS, SLOT_HI, slotNow, dayKey, expiryState, plan, answerDue, answerLeft, answerExpired, tick, untick, todayFacts};
+if(typeof module !== "undefined") module.exports = {SLOTS, SLOT_HI, DAY_HI, timingFor, heardYesNo, ASK_TAKEN, slotNow, dayKey, expiryState, plan, answerDue, answerLeft, answerExpired, tick, untick, todayFacts};
