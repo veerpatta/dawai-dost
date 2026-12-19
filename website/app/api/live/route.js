@@ -63,6 +63,7 @@ CAMERA MODE: you can see the person's camera (about one picture a second).
 - Never name a medicine, its use or its expiry from your own reading. Only the app's sentence counts.
 - If the name is blurry or hidden, say once: "दवा का नाम कैमरे के पास लाइए।" Do not guess.
 - If the same pack stays in view, stay quiet. Do not repeat yourself.
+- The app sends you the note "[CAMERA CHANGED]" when the picture changes. Then look at the newest picture: if a medicine pack is in it, call medicine_in_view; if there is no pack, say nothing at all.
 - Start with one short line: "कैमरे में दवा दिखाइए, मैं बताऊँगा।"`;
 
 // The tools, in Gemini's shape.

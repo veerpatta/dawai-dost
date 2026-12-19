@@ -171,9 +171,19 @@ function geminiSession(mic, pass, model, camera){
           send({realtimeInput:{audio:{data:b64(pcm16(all)), mimeType:"audio/pcm;rate=16000"}}}); } };
         src.connect(node);
         // Camera mode: one small picture a second (640 px, JPEG) is enough to read a pack and keeps it cheap.
-        if(camera){ const v = $("#v1"), c = document.createElement("canvas");
+        if(camera){ const v = $("#v1"), c = document.createElement("canvas"), t = document.createElement("canvas"); t.width = 32; t.height = 24;
+          let seen = null, prev = null, steady = 0, lastNudge = 0;
           g.frames = setInterval(()=>{ if(!v.videoWidth) return; const k = Math.min(1, 640/Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth*k); c.height = Math.round(v.videoHeight*k);
-            c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); g.cost.frames++; send({realtimeInput:{video:{data:c.toDataURL("image/jpeg", .7).split(",")[1], mimeType:"image/jpeg"}}}); }, 1000); }
+            c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); g.cost.frames++; send({realtimeInput:{video:{data:c.toDataURL("image/jpeg", .7).split(",")[1], mimeType:"image/jpeg"}}});
+            // Gemini only answers when someone speaks. So when the picture changes and then holds still
+            // for a second, we tell it "[CAMERA CHANGED]" and it reads the new pack without being asked.
+            const tx = t.getContext("2d"); tx.drawImage(c, 0, 0, 32, 24); const px = tx.getImageData(0, 0, 32, 24).data, sig = [];
+            for(let i=0;i<px.length;i+=4) sig.push((px[i]+px[i+1]+px[i+2])/3);
+            const diff = (a, b) => a ? a.reduce((s,x,i)=>s+Math.abs(x-b[i]),0)/a.length : 255;          // average change
+            const moved = (a, b) => a ? a.filter((x,i)=>Math.abs(x-b[i]) > 18).length/a.length : 1;     // share of spots that changed
+            const step = diff(prev, sig); steady = step < 8 ? steady + 1 : 0; prev = sig;
+            if(steady >= 1 && moved(seen, sig) > 0.06 && Date.now() - lastNudge > 4000){ seen = sig; lastNudge = Date.now(); send({realtimeInput:{text:"[CAMERA CHANGED]"}}); }
+          }, 1000); }
         // Say hello first, so Dadaji knows it is listening.
         send({realtimeInput:{text:"नमस्ते, शुरू करो।"}});
         return ready();
