@@ -6,7 +6,22 @@
 const SLOTS = ["Morning", "Afternoon", "Evening", "Night"];
 const SLOT_HI = {Morning:"सुबह", Afternoon:"दोपहर", Evening:"शाम", Night:"रात"};
 const DAY_HI = ["रविवार","सोमवार","मंगलवार","बुधवार","गुरुवार","शुक्रवार","शनिवार"];
-const FOOD_HI = {"After food":"खाने के बाद", "Before food":"खाने से पहले"};
+const FOOD_HI = {"After food":"खाने के बाद", "Before food":"खाने से पहले", "Empty stomach":"खाली पेट", "Bedtime":"सोने से पहले"};
+// Which meal a time goes with: सुबह = breakfast (नाश्ता), दोपहर = lunch, शाम = evening snack, रात = dinner.
+const MEAL_HI = {Morning:"नाश्ते", Afternoon:"खाने", Evening:"नाश्ते", Night:"खाने"};
+const DAY_EN = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+// "नाश्ते के बाद", "खाने से पहले", "खाली पेट", "सोने से पहले" for one time of day.
+function foodAt(m, slot){
+  if(m.food === "Before food") return MEAL_HI[slot] + " से पहले";
+  if(m.food === "After food") return MEAL_HI[slot] + " के बाद";
+  return FOOD_HI[m.food] || "";
+}
+// The whole plan in words: "हर गुरुवार, सुबह नाश्ते के बाद" or "सुबह नाश्ते के बाद और रात खाने के बाद".
+function whenText(m){
+  const times = (m.when || []).filter((t)=>SLOTS.includes(t)).sort((a,b)=>SLOTS.indexOf(a)-SLOTS.indexOf(b)).map((t)=>[SLOT_HI[t], foodAt(m, t)].filter(Boolean).join(" "));
+  if(!times.length) return "";
+  return (daily(m) ? "" : "हर " + list(m.days.map((d)=>DAY_HI[d])) + ", ") + list(times);
+}
 
 // Morning until 1 pm, afternoon until 5 pm, evening until 8 pm, then night.
 function slotNow(now){ const h = (now || new Date()).getHours(); return h < 13 ? "Morning" : h < 17 ? "Afternoon" : h < 20 ? "Evening" : "Night"; }
@@ -86,12 +101,12 @@ function tick(meds, taken, id, slot, who, now){
 // state: due (take it now) · done (already taken now) · later (not this time) · not_today · no_time · expired
 function timingFor(m, taken, who, now){
   now = now || new Date();
-  const s = slotNow(now), food = FOOD_HI[m.food] ? " " + FOOD_HI[m.food] : "";
+  const s = slotNow(now), food = foodAt(m, s) ? ", " + foodAt(m, s) : "";
   const times = (m.when || []).map((t)=>SLOT_HI[t]);
   if(expiryState(m, now) === "bad") return {state:"expired", say:""};
   if(!times.length) return {state:"no_time", say:"इसका समय टाइमटेबल में नहीं है। घर वालों से पूछिए।"};
   if(!todayOk(m, now)) return {state:"not_today", say:`ये दवा सिर्फ ${list(m.days.map((d)=>DAY_HI[d]))} को लेनी है। आज ${DAY_HI[now.getDay()]} है, आज नहीं लेनी।`};
-  if(!(m.when || []).includes(s)) return {state:"later", say:`ये दवा ${list(times)} को${food} लेनी है। अभी नहीं।`};
+  if(!(m.when || []).includes(s)) return {state:"later", say:`ये दवा ${whenText(m)} लेनी है। अभी नहीं।`};
   const at = ((taken || {})[dayKey(now)] || {})[m.id + "|" + s];
   if(at) return {state:"done", slot:s, at, say:`आप ये दवा आज ${SLOT_HI[s]} ${at} बजे ले चुके हैं। दोबारा मत लीजिए।`};
   return {state:"due", slot:s, say:`ये ${SLOT_HI[s]} की दवा है, अभी लेनी है${food}।`};
@@ -121,4 +136,4 @@ function todayFacts(meds, taken, who, now){
   };
 }
 
-if(typeof module !== "undefined") module.exports = {SLOTS, SLOT_HI, DAY_HI, timingFor, heardYesNo, ASK_TAKEN, slotNow, dayKey, expiryState, plan, answerDue, answerLeft, answerExpired, tick, untick, todayFacts};
+if(typeof module !== "undefined") module.exports = {foodAt, whenText, SLOTS, SLOT_HI, DAY_HI, timingFor, heardYesNo, ASK_TAKEN, slotNow, dayKey, expiryState, plan, answerDue, answerLeft, answerExpired, tick, untick, todayFacts};

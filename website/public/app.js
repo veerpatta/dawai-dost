@@ -1,6 +1,7 @@
 const $ = (s) => document.querySelector(s);
 const TIMES = {Morning:"सुबह", Afternoon:"दोपहर", Evening:"शाम", Night:"रात"};
-const FOOD = {"After food":"खाने के बाद", "Before food":"खाने से पहले"};
+const FOOD = {"Before food":"खाने से पहले", "After food":"खाने के बाद", "Empty stomach":"खाली पेट", "Bedtime":"सोने से पहले"};
+const DOSE_EN = {"1 tablet":"1 गोली", "2 tablets":"2 गोली", "Half tablet":"आधी गोली", "1 spoon":"1 चम्मच"};
 const DOSE = {"1 tablet":"एक गोली लेनी है", "2 tablets":"दो गोली लेनी हैं", "Half tablet":"आधी गोली लेनी है", "1 spoon":"एक चम्मच लेना है"};
 const MONTHS = ["जनवरी","फरवरी","मार्च","अप्रैल","मई","जून","जुलाई","अगस्त","सितंबर","अक्टूबर","नवंबर","दिसंबर"];
 const IDLE = $("#result").innerHTML;
@@ -23,8 +24,7 @@ function expiry(m){
   return {state:"ok", label:"✅ Good till "+date};
 }
 function howToTake(m){
-  const days = (m.days||[]).length ? "हर " + m.days.map((d)=>DAY_HI[d]).join(" और ") + " को" : "";
-  const time = [days, (m.when||[]).map((t)=>TIMES[t]).join(" और "), FOOD[m.food]||""].filter(Boolean).join(" ");
+  const time = whenText(m);
   return DOSE[m.dose] ? `${time} ${DOSE[m.dose]}`.trim() : `${time ? time+", " : ""}डॉक्टर के बताए अनुसार लीजिए`;
 }
 function sentence(m){
@@ -261,45 +261,77 @@ document.addEventListener("keydown", (e) => {
   if((e.key === " " || e.key === "Enter") && $("#scan").classList.contains("on") && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); scan(); }
 });
 
-// ---------- screen 2: shelf ----------
+// ---------- Setup: Dadaji's medicines ----------
+// The list shows only the medicines Dadaji takes, each in one line of plain words.
+// Tap one to change it (the sheet). Other medicines wait in "Add from the list".
+const planLine = (m) => { const w = whenText(m); return w ? w + (DOSE_EN[m.dose] ? " · " + DOSE_EN[m.dose] : "") : ""; };
 function drawShelf(){
-  $("#count").textContent = "· " + meds.length + " medicines";
-  // Medicines with a time first: those are the ones Dadaji takes.
-  const order = [...meds].sort((a,b)=>((b.when||[]).length>0) - ((a.when||[]).length>0));
-  $("#list").innerHTML = order.map((m)=>`<div class="setmed">${medCard(m)}<div class="pick">${SLOTS.map((t)=>`<button type="button" data-med="${m.id}" data-t="${t}" class="${(m.when||[]).includes(t)?"sel":""}">${SLOT_HI[t]}</button>`).join("")}<button data-say="${m.id}" title="Hear it">🔊</button><button class="danger" data-del="${m.id}" title="Remove">🗑️</button></div>${(m.when||[]).length ? `<div class="pick opts">${foodSelect(m.food, `data-food="${m.id}"`)}${daysSelect(m.days, `data-days="${m.id}"`)}</div>` : ""}</div>`).join("") || `<p class="small">No medicines yet. Add one below.</p>`;
+  const mine = meds.filter((m)=>(m.when||[]).length);
+  $("#count").textContent = mine.length + " in the timetable";
+  $("#list").innerHTML = mine.map((m)=>{ const e = expiry(m);
+    return `<button class="medrow" data-edit="${m.id}"><span class="dotc" style="background:${TINT[m.use] || "#0f4c4a"}"></span><span class="mr"><b>${esc(m.name)}</b> <span class="small">${esc(m.strength||"")}</span><br><span class="plan">${esc(planLine(m))}</span>${e.state==="bad"?` <span class="chip bad">EXPIRED</span>`:""}</span><span class="edit">✏️</span></button>`; }).join("")
+    || `<p class="small">No medicine in the timetable yet. Press <b>🎙️ Bol kar setup karo</b>, or add one below.</p>`;
+  drawPick();
 }
-const foodSelect = (v, attr) => `<select ${attr}><option value="">खाना: पता नहीं</option>${Object.keys(FOOD).map((f)=>`<option value="${f}" ${v===f?"selected":""}>${FOOD[f]}</option>`).join("")}</select>`;
-const daysSelect = (v, attr) => { const d = (v||[]).length === 1 ? v[0] : -1;
-  return `<select ${attr}><option value="">रोज़ (every day)</option>${DAY_HI.map((n,i)=>`<option value="${i}" ${d===i?"selected":""}>सिर्फ ${n} (weekly)</option>`).join("")}</select>`; };
-$("#list").onchange = (ev) => {
-  const el = ev.target, id = el.dataset.food || el.dataset.days; if(!id) return;
-  const m = meds.find((x)=>x.id===id); if(!m) return;
-  if(el.dataset.food) m.food = el.value; else m.days = el.value === "" ? [] : [+el.value];
-  keep(); drawSetTT(); toast("Saved");
-};
-$("#list").onclick = (ev) => {
-  const b = ev.target.closest("button"); if(!b) return; unlock();
-  if(b.dataset.med){ const m = meds.find((x)=>x.id===b.dataset.med), t = b.dataset.t; m.when = m.when || [];
-    m.when = m.when.includes(t) ? m.when.filter((x)=>x!==t) : SLOTS.filter((x)=>x===t || m.when.includes(x));
-    keep(); drawShelf(); drawSetTT(); return; }
-  if(b.dataset.say) return say(sentence(meds.find((m)=>m.id===b.dataset.say)));
-  if(b.dataset.del){ if(b.dataset.sure){ meds = meds.filter((m)=>m.id!==b.dataset.del); keep(); drawShelf(); toast("Removed"); } else { b.dataset.sure=1; b.textContent="Tap again to remove"; } }
-};
+$("#list").onclick = (ev) => { const b = ev.target.closest("[data-edit]"); if(b){ unlock(); openSheet(b.dataset.edit); } };
+function drawPick(){
+  const q = ($("#pickFind").value || "").toLowerCase().trim();
+  const rest = meds.filter((m)=>!(m.when||[]).length && (!q || m.name.toLowerCase().includes(q) || (m.salt||"").toLowerCase().includes(q)));
+  $("#pickList").innerHTML = rest.map((m)=>`<button class="medrow" data-edit="${m.id}"><span class="dotc" style="background:${TINT[m.use] || "#0f4c4a"}"></span><span class="mr"><b>${esc(m.name)}</b> <span class="small">${esc(m.strength||"")} · ${esc(cfg.uses[m.use]||m.use||"")}</span></span><span class="edit">➕</span></button>`).join("") || `<p class="small">Not in the list? Use 📸 New medicine.</p>`;
+}
+$("#openPick").onclick = () => { const box = $("#pickBox"), on = box.style.display === "none"; box.style.display = on ? "block" : "none"; if(on){ drawPick(); $("#pickFind").focus(); } };
+$("#pickFind").oninput = drawPick;
+$("#pickList").onclick = (ev) => { const b = ev.target.closest("[data-edit]"); if(b){ unlock(); openSheet(b.dataset.edit); } };
 function addStarter(){ const have = new Set(meds.map((m)=>m.id)); cfg.starter.forEach((s)=>{ if(!have.has(s.id)) meds.push({...s}); }); keep(); }
 $("#stickers").onclick = printStickers;
 $("#restore").onclick = () => { addStarter(); drawShelf(); toast("Starter medicines are back"); };
 $("#warm").onclick = () => { unlock(); warm($("#warmMsg")); };
 $("#who").onchange = (e) => { who = store.dd_who = e.target.value; drawShelf(); };
 
-// ---------- screen 3: add ----------
+// ---------- the sheet: one medicine's plan ----------
+let sheet = null; // a copy being changed
+const FOOD_BTN = {"Before food":"खाने से पहले", "After food":"खाने के बाद", "Empty stomach":"खाली पेट", "Bedtime":"सोने से पहले", "":"पता नहीं"};
+const DOSE_BTN = {"1 tablet":"1 गोली", "2 tablets":"2 गोली", "Half tablet":"आधी", "1 spoon":"1 चम्मच", "":"डॉक्टर के अनुसार"};
+function openSheet(id){
+  const m = meds.find((x)=>x.id===id); if(!m) return;
+  sheet = {id, when:[...(m.when||[])], food:m.food||"", days:[...(m.days||[])], dose:m.dose||""};
+  if(!sheet.when.length) sheet.when = []; // new to the timetable: nothing chosen yet
+  $("#shName").textContent = m.name + (m.strength ? " · " + m.strength : "");
+  $("#shDays").innerHTML = `<option value="">रोज़ · every day</option>` + DAY_HI.map((n,i)=>`<option value="${i}">सिर्फ ${n} · only ${DAY_EN[i]}</option>`).join("");
+  $("#shOff").style.display = (m.when||[]).length ? "" : "none";
+  drawSheet(); $("#sheet").style.display = "flex";
+}
+function drawSheet(){
+  const m = {...meds.find((x)=>x.id===sheet.id), ...sheet};
+  $("#shWhen").innerHTML = SLOTS.map((t)=>`<button data-t="${t}" class="${sheet.when.includes(t)?"sel":""}">${SLOT_HI[t]}<small>${t}</small></button>`).join("");
+  $("#shFood").innerHTML = Object.keys(FOOD_BTN).map((f)=>`<button data-f="${f}" class="${sheet.food===f?"sel":""}">${FOOD_BTN[f]}</button>`).join("");
+  $("#shDose").innerHTML = Object.keys(DOSE_BTN).map((d)=>`<button data-d="${d}" class="${sheet.dose===d?"sel":""}">${DOSE_BTN[d]}</button>`).join("");
+  $("#shDays").value = sheet.days.length === 1 ? String(sheet.days[0]) : "";
+  $("#shSay").textContent = sheet.when.length ? "Dadaji will hear: " + m.name + " " + whenText(m) + " लेनी है।" : "Choose at least one time.";
+  $("#shSave").disabled = !sheet.when.length;
+}
+$("#shWhen").onclick = (e) => { const b = e.target.closest("[data-t]"); if(!b) return; const t = b.dataset.t;
+  sheet.when = sheet.when.includes(t) ? sheet.when.filter((x)=>x!==t) : SLOTS.filter((x)=>x===t || sheet.when.includes(x)); drawSheet(); };
+$("#shFood").onclick = (e) => { const b = e.target.closest("[data-f]"); if(b){ sheet.food = b.dataset.f; drawSheet(); } };
+$("#shDose").onclick = (e) => { const b = e.target.closest("[data-d]"); if(b){ sheet.dose = b.dataset.d; drawSheet(); } };
+$("#shDays").onchange = (e) => { sheet.days = e.target.value === "" ? [] : [+e.target.value]; drawSheet(); };
+function closeSheet(){ $("#sheet").style.display = "none"; sheet = null; }
+$("#shClose").onclick = closeSheet;
+$("#sheet").onclick = (e) => { if(e.target.id === "sheet") closeSheet(); };
+$("#shSave").onclick = () => { const m = meds.find((x)=>x.id===sheet.id); Object.assign(m, {when:sheet.when, food:sheet.food, days:sheet.days, dose:sheet.dose}); keep(); closeSheet(); $("#pickBox").style.display = "none"; $("#pickFind").value = ""; refreshAll(); toast("✔ " + m.name + ": " + whenText(m)); };
+$("#shOff").onclick = () => { const m = meds.find((x)=>x.id===sheet.id); m.when = []; keep(); closeSheet(); refreshAll(); toast(m.name + " taken out of the timetable"); };
+$("#shDel").onclick = () => { const b = $("#shDel"); if(!b.dataset.sure){ b.dataset.sure = 1; b.textContent = "Tap again to delete"; return; }
+  delete b.dataset.sure; b.textContent = "🗑️ Delete"; meds = meds.filter((m)=>m.id!==sheet.id); keep(); closeSheet(); refreshAll(); toast("Deleted"); };
+function refreshAll(){ drawShelf(); if(typeof drawToday === "function") drawToday(); }
+
+// ---------- add a new medicine (photo) ----------
 function drawThumbs(){ $("#thumbs").innerHTML = photos.map((p)=>`<img src="${p}" alt="">`).join(""); $("#shot").textContent = `📸 Take photo (${photos.length} of 4)`; $("#shot").disabled = photos.length>=4; $("#readBtn").disabled = !photos.length || !cfg.ai; }
 function fill(g){ $("#aName").value=g.name||""; $("#aStrength").value=g.strength||""; if(g.expiry_month) $("#aM").value=g.expiry_month; if(g.expiry_year && [...$("#aY").options].some((o)=>o.value==g.expiry_year)) $("#aY").value=g.expiry_year; if(g.use && cfg.uses[g.use]) $("#aUse").value = g.use; $("#readMsg").innerHTML = `The AI filled the boxes. <b>Check every box with the real pack.</b>` + (g.salt ? ` Printed composition: ${esc(g.salt)}.` : "") + (g.use && cfg.uses[g.use] ? ` The AI thinks it is for: <b>${esc(g.use)}</b>. Confirm this with the prescription.` : "") + (g.expiry_month && g.expiry_year ? "" : ` <b>It could not read the expiry date for sure. Look at the pack and fill it in.</b>`) + datesLine(g); }
-function resetAdd(){ photos=[]; when=[]; drawThumbs(); ["aName","aStrength","aOther"].forEach((i)=>$("#"+i).value=""); ["aM","aY","aFood","aDose","aDays"].forEach((i)=>$("#"+i).value=""); $("#aUse").selectedIndex=0; $("#aOther").style.display="none"; $("#readMsg").textContent = cfg.ai ? "" : "AI reading is not switched on yet. Type the details yourself."; drawWhen(); }
-function drawWhen(){ $("#aWhen").innerHTML = Object.keys(TIMES).map((t)=>`<button type="button" data-t="${t}" class="${when.includes(t)?"sel":""}">${t}</button>`).join(""); }
-$("#aWhen").onclick = (e) => { const t=e.target.dataset.t; if(!t) return; when = when.includes(t) ? when.filter((x)=>x!==t) : [...when,t]; drawWhen(); };
+function resetAdd(){ photos=[]; drawThumbs(); ["aName","aStrength","aOther"].forEach((i)=>$("#"+i).value=""); ["aM","aY"].forEach((i)=>$("#"+i).value=""); $("#aUse").selectedIndex=0; $("#aOther").style.display="none"; $("#readMsg").textContent = cfg.ai ? "" : "AI reading is not switched on yet. Type the details yourself."; }
 $("#aUse").onchange = (e) => $("#aOther").style.display = e.target.value==="Other" ? "block" : "none";
 $("#shot").onclick = async () => { const p = await takePhoto($("#v2"), $("#f2")); if(p && photos.length<4){ photos.push(p); drawThumbs(); } };
 $("#clearBtn").onclick = resetAdd;
+$("#cancelAdd").onclick = () => { resetAdd(); closeAdd(); };
 $("#readBtn").onclick = async () => {
   if(!tryAllowed()) return tryLimit();
   const b=$("#readBtn"); b.disabled=true; b.textContent="🤖 Reading…";
@@ -314,8 +346,8 @@ $("#saveBtn").onclick = () => {
   if(!photos.length) return toast("Take at least one photo first");
   if(!name) return toast("Type the medicine name");
   const thumb = new Image(); thumb.onload = () => {
-    const m = {id:"u"+Date.now(), name, strength:$("#aStrength").value.trim(), use, when:[...when], food:$("#aFood").value, dose:$("#aDose").value, days: $("#aDays").value === "" ? [] : [+$("#aDays").value], expM:+$("#aM").value||0, expY:+$("#aY").value||0, photo:shrink(thumb,thumb.width,thumb.height,240)};
-    meds.unshift(m); keep(); voiceFor(sentence(m)); resetAdd(); closeAdd(); drawShelf(); toast("Saved "+name+". Add the next one, or go back to Dadaji's screen.");
+    const m = {id:"u"+Date.now(), name, strength:$("#aStrength").value.trim(), use, when:[], food:"", dose:"", days:[], expM:+$("#aM").value||0, expY:+$("#aY").value||0, photo:shrink(thumb,thumb.width,thumb.height,240)};
+    meds.unshift(m); keep(); voiceFor(sentence(m)); resetAdd(); closeAdd(); drawShelf(); openSheet(m.id); toast("Saved " + name + ". Now choose when Dadaji takes it.");
   }; thumb.src = photos[0];
 };
 
@@ -329,10 +361,10 @@ function go(name){
   if(typeof live !== "undefined" && live) stopLive(); // leaving a screen ends its live call
   stopCam(); window.scrollTo(0,0);
   if(name==="scan"){ $("#result").innerHTML = IDLE; startCam($("#v1")); drawToday(); }
-  if(name==="setup"){ closeAdd(); drawShelf(); drawSetTT(); drawCost(); $("#shareBox").innerHTML = ""; }
+  if(name==="setup"){ closeAdd(); drawShelf(); drawSetTT(); drawCost(); drawBells(); $("#shareBox").innerHTML = ""; }
 }
-function openAdd(){ $("#add").style.display = "block"; $("#openAdd").style.display = "none"; startCam($("#v2")); $("#add").scrollIntoView({behavior:"smooth"}); }
-function closeAdd(){ $("#add").style.display = "none"; $("#openAdd").style.display = "block"; if(screen==="setup") stopCam(); }
+function openAdd(){ $("#add").style.display = "block"; startCam($("#v2")); $("#add").scrollIntoView({behavior:"smooth"}); }
+function closeAdd(){ $("#add").style.display = "none"; if(screen==="setup") stopCam(); }
 $("#modeBtn").onclick = () => { unlock(); go(screen === "setup" ? "scan" : "setup"); };
 $("#backBtn").onclick = () => { unlock(); go("scan"); };
 $("#openAdd").onclick = openAdd;
@@ -346,12 +378,12 @@ function shareUrl(){
   const isStarter = (m) => (cfg.starter||[]).concat(TRY_EXTRA).some((x)=>x.id===m.id && x.name===m.name && (x.strength||"")===(m.strength||"") && (x.use||"")===(m.use||""));
   const tail = (m) => [(m.when||[]).map((t)=>t[0]).join(""), m.food||"", m.dose||"", m.expM||0, m.expY||0, (m.days||[]).join("")];
   const list = meds.map((m)=> isStarter(m) ? [m.id, ...tail(m)] : [m.id, m.name, m.strength||"", m.use||"", ...tail(m)]);
-  return location.origin + "/#set=" + b64url(JSON.stringify({w:who, m:list}));
+  return location.origin + "/#set=" + b64url(JSON.stringify({w:who, m:list, b:SLOTS.map((t)=>bellCfg.t[t]).join(","), o:bellCfg.on ? 1 : 0}));
 }
 function readShare(hash){
   // A starter row is [id, ...6 tail values] (7 long; 6 in older codes); a full row has name, strength, use too.
   try{ const d = JSON.parse(unb64url(hash)); const W = {M:"Morning", A:"Afternoon", E:"Evening", N:"Night"};
-    return {who:d.w, meds:d.m.map((r)=>{ const starter = r.length <= 7;
+    return {who:d.w, bell: d.b ? {on: d.o !== 0, t: Object.fromEntries(SLOTS.map((t,i)=>[t, d.b.split(",")[i] || BELL_DEFAULT[t]]))} : null, meds:d.m.map((r)=>{ const starter = r.length <= 7;
       const base = starter ? {...((cfg.starter||[]).concat(TRY_EXTRA).find((x)=>x.id===r[0]) || {id:r[0], name:r[0]})} : {id:r[0], name:r[1], strength:r[2], use:r[3]};
       const t = starter ? r.slice(1) : r.slice(4);
       return {...base, when:[...t[0]].map((c)=>W[c]).filter(Boolean), food:t[1], dose:t[2], expM:t[3], expY:t[4], days:[...String(t[5]||"")].map(Number)}; })}; }catch(e){ return null; }
@@ -367,7 +399,7 @@ function checkShare(){
   if(!d) return toast("That code could not be read.");
   const bar = $("#shareBar"); bar.style.display = "block";
   bar.innerHTML = `📲 Put <b>${d.meds.length} medicines</b> for <b>${esc(d.who)}</b> on this phone? <button id="shareYes">✔ Yes, put them on this phone</button> <button id="shareNo">No</button>`;
-  $("#shareYes").onclick = () => { const photos = Object.fromEntries(meds.map((x)=>[x.id, x.photo])); meds = d.meds.map((x)=>({...x, photo: photos[x.id]})); keep(); who = store.dd_who = d.who; $("#who").value = who; store.dd_seeded = 1; bar.style.display = "none"; go("scan"); toast("Done! Dawai Dost is ready for " + who + "."); };
+  $("#shareYes").onclick = () => { const photos = Object.fromEntries(meds.map((x)=>[x.id, x.photo])); meds = d.meds.map((x)=>({...x, photo: photos[x.id]})); keep(); if(d.bell) saveBell(d.bell); who = store.dd_who = d.who; $("#who").value = who; store.dd_seeded = 1; bar.style.display = "none"; go("scan"); toast("Done! Dawai Dost is ready for " + who + "."); };
   $("#shareNo").onclick = () => { bar.style.display = "none"; };
 }
 
@@ -394,7 +426,7 @@ $("#scanBtn").onclick = scan;
   $("#aUse").innerHTML = `<option value="">Choose…</option>` + Object.keys(cfg.uses).map((u)=>`<option>${u}</option>`).join("") + `<option>Other</option>`;
   if(!store.dd_seeded){ addStarter(); store.dd_seeded = 1;
     if(TRY){ meds.push(...TRY_EXTRA.map((m)=>({...m}))); meds.forEach((m)=>{ if(TRY_PLAN[m.id]) Object.assign(m, TRY_PLAN[m.id]); }); keep(); } }
-  if(TRY){ $("#tryBar").style.display = "block"; $("#tryFresh").onclick = () => { sessionStorage.clear(); location.reload(); }; }
+  if(TRY){ $("#tryCardTop").style.display = "block"; $("#tryFresh").onclick = () => { sessionStorage.clear(); location.reload(); }; }
   resetAdd(); go("scan"); loadScript(CDN.read); checkShare();
   if(cfg.ai){
     await voiceFor(notAdded()); await voiceFor(unsure());
