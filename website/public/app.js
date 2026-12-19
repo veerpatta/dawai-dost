@@ -115,10 +115,10 @@ function medCard(m){
   const pic = m.photo ? `<img class="tile" src="${m.photo}" alt="">` : `<div class="tile" style="background:${TINT[m.use] || "#0f4c4a"}">${esc(m.name.slice(0,2).toUpperCase())}</div>`;
   return `<div class="med">${pic}<div class="info"><b>${esc(m.name)}</b> <span class="small">${esc(m.strength||"")}</span><br><span class="small">${esc(cfg.uses[m.use]||m.use||"")}${m.useByAi ? " (AI)" : ""}${m.salt ? " · "+esc(m.salt) : ""}</span><br><span class="chip ${e.state==="none"?"grey":e.state}">${e.label}</span></div></div>`;
 }
-function showMed(m){
+function showMed(m, quiet){
   $("#result").innerHTML = `<div class="card result">${medCard(m)}<div class="say">${esc(sentence(m))}</div><button id="again">🔊 Sunao phir se</button></div>`;
   $("#again").onclick = () => say(sentence(m));
-  say(sentence(m));
+  if(!quiet) say(sentence(m)); // quiet: the live voice says it instead
 }
 async function scan(){
   if(busy) return;
@@ -247,12 +247,12 @@ $("#saveBtn").onclick = () => {
 function go(name){
   document.querySelectorAll("section").forEach((s)=>s.classList.toggle("on", s.id===name));
   document.querySelectorAll("nav button").forEach((b)=>b.classList.toggle("on", b.dataset.go===name));
+  if(typeof live !== "undefined" && live) stopLive(); // leaving a screen ends its live call
   stopCam(); window.scrollTo(0,0);
   if(name==="scan"){ $("#result").innerHTML = IDLE; startCam($("#v1")); }
   if(name==="add") startCam($("#v2"));
   if(name==="shelf") drawShelf();
   if(name==="today") drawToday();
-  else if(typeof stopLive === "function" && typeof live !== "undefined" && live) stopLive();
 }
 document.querySelector("nav").onclick = (e) => { const b=e.target.closest("button"); if(b){ unlock(); go(b.dataset.go); } };
 $("#scanBtn").onclick = scan;

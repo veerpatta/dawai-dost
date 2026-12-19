@@ -8,6 +8,8 @@
 // The voice AI can only TALK. To tick a dose or to know what is due, it must call our two
 // functions, which run in the browser (public/talk.js): our rules decide, the AI only speaks.
 
+import { matchMedicine } from "../../../lib/brain.js";
+
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
 
@@ -47,15 +49,31 @@ const TOOLS = [
 const GEMINI_MODELS = () => [...new Set([env("GEMINI_LIVE_MODEL"), "gemini-live-1", "gemini-3.8-live", "gemini-2.5-flash-native-audio-preview-12-2025"].filter(Boolean))];
 const GEMINI_KEYS = () => [env("GEMINI_API_KEY"), env("GEMINI_API_KEY_FREE")].filter(Boolean);
 
-// The same two tools, in Gemini's shape.
-const GEMINI_TOOLS = TOOLS.map((t) => ({ name: t.name, description: t.description,
+// Camera mode (Gemini only, it can see): one more tool. The AI only READS the pack; our match rules
+// (lib/brain.js matchMedicine: letters AND strength must fit) decide which medicine it is.
+const SEE_TOOL = { type: "function", name: "medicine_in_view",
+  description: "Call this each time a NEW medicine pack is held up to the camera. Give the brand name and strength exactly as printed. The app finds it on the shelf and returns the sentence to say.",
+  parameters: { type: "object", properties: {
+    name: { type: "string", description: "Brand name printed biggest on the pack, with its number, like Telma 40" },
+    strength: { type: "string", description: "Strength as printed, like 40 mg, or empty" },
+  }, required: ["name", "strength"], additionalProperties: false }, strict: true };
+const CAMERA_RULES = `
+CAMERA MODE: you can see the person's camera (about one picture a second).
+- Each time a NEW medicine pack comes into view, read the brand name and strength printed on it and call medicine_in_view at once. Then say ONLY the "say" sentence it returns, word for word.
+- Never name a medicine, its use or its expiry from your own reading. Only the app's sentence counts.
+- If the name is blurry or hidden, say once: "दवा का नाम कैमरे के पास लाइए।" Do not guess.
+- If the same pack stays in view, stay quiet. Do not repeat yourself.
+- Start with one short line: "कैमरे में दवा दिखाइए, मैं बताऊँगा।"`;
+
+// The tools, in Gemini's shape.
+const GEMINI_TOOLS = (camera) => [...TOOLS, ...(camera ? [SEE_TOOL] : [])].map((t) => ({ name: t.name, description: t.description,
   parameters: Object.keys(t.parameters.properties).length ? { type: "OBJECT", properties: Object.fromEntries(Object.entries(t.parameters.properties).map(([k, v]) => [k, { type: "STRING", description: v.description, ...(v.enum ? { enum: v.enum } : {}) }])), required: t.parameters.required } : undefined,
 }));
 
 function instructionsFor(body) {
   const who = String(body.who || "दादाजी").slice(0, 20);
   const shelf = Array.isArray(body.shelf) ? body.shelf.slice(0, 60).map((m) => `${String(m.name || "").slice(0, 40)} (id ${String(m.id || "").slice(0, 20)})`).join("; ") : "";
-  return `${RULES}\nThe person's name: ${who}.\nMedicines in this home (names only; ask get_today_status for times and expiry): ${shelf || "none yet"}.`;
+  return `${RULES}${body.camera ? CAMERA_RULES : ""}\nThe person's name: ${who}.\nMedicines in this home (names only; ask get_today_status for times and expiry): ${shelf || "none yet"}.`;
 }
 
 export async function GET() {
@@ -75,7 +93,7 @@ async function geminiPass(body) {
       const text = await reply.text();
       if (!reply.ok) { problems.push(`token said ${reply.status}: ${text.slice(0, 160)}`); continue; }
       const token = JSON.parse(text).name;
-      if (token) return json({ provider: "gemini", token, models: GEMINI_MODELS(), instructions: instructionsFor(body), tools: GEMINI_TOOLS });
+      if (token) return json({ provider: "gemini", token, models: GEMINI_MODELS(), instructions: instructionsFor(body), tools: GEMINI_TOOLS(!!body.camera) });
       problems.push("no token in reply");
     } catch (p) { problems.push(p.message); }
   }
@@ -86,6 +104,10 @@ export async function POST(request) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "bad request" }, 400); }
   if (body.provider === "gemini") return geminiPass(body);
+  if (body.provider === "match") { // camera mode: which shelf medicine is this? Our rules, no AI.
+    const shelf = Array.isArray(body.shelf) ? body.shelf.slice(0, 300) : [];
+    return json(matchMedicine({ name: String(body.name || "").slice(0, 60), strength: String(body.strength || "").slice(0, 40) }, shelf));
+  }
   if (!env("OPENAI_LIVE_KEY")) return json({ error: "OpenAI live voice is not switched on." }, 503);
   const sdp = String(body.sdp || "");
   if (!sdp.startsWith("v=") || sdp.length > 20000) return json({ error: "send the WebRTC offer" }, 400);
