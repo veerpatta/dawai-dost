@@ -1,6 +1,9 @@
 // Live voice (19 Dec 2026): Dadaji talks to Dawai Dost in Hindi.
-// The phone sends its WebRTC "offer". This server asks OpenAI GPT-Live for a voice session and
-// sends back the "answer". The OpenAI key never leaves the server.
+// 1st choice: Google Gemini Live. This server makes a one-time pass (an "ephemeral token", good for
+//    one session that must start within 1 minute) and the phone talks to Gemini directly with it.
+// 2nd choice: OpenAI GPT-Live. The phone sends its WebRTC "offer", this server asks OpenAI for a
+//    voice session and sends back the "answer".
+// The real keys never leave the server.
 //
 // The voice AI can only TALK. To tick a dose or to know what is due, it must call our two
 // functions, which run in the browser (public/talk.js): our rules decide, the AI only speaks.
@@ -40,19 +43,53 @@ const TOOLS = [
     }, required: ["medicine_id", "slot"], additionalProperties: false }, strict: true },
 ];
 
+// Gemini Live models, newest first. The phone tries the next one if a model will not start.
+const GEMINI_MODELS = () => [...new Set([env("GEMINI_LIVE_MODEL"), "gemini-live-1", "gemini-3.8-live", "gemini-2.5-flash-native-audio-preview-12-2025"].filter(Boolean))];
+const GEMINI_KEYS = () => [env("GEMINI_API_KEY"), env("GEMINI_API_KEY_FREE")].filter(Boolean);
+
+// The same two tools, in Gemini's shape.
+const GEMINI_TOOLS = TOOLS.map((t) => ({ name: t.name, description: t.description,
+  parameters: Object.keys(t.parameters.properties).length ? { type: "OBJECT", properties: Object.fromEntries(Object.entries(t.parameters.properties).map(([k, v]) => [k, { type: "STRING", description: v.description, ...(v.enum ? { enum: v.enum } : {}) }])), required: t.parameters.required } : undefined,
+}));
+
+function instructionsFor(body) {
+  const who = String(body.who || "दादाजी").slice(0, 20);
+  const shelf = Array.isArray(body.shelf) ? body.shelf.slice(0, 60).map((m) => `${String(m.name || "").slice(0, 40)} (id ${String(m.id || "").slice(0, 20)})`).join("; ") : "";
+  return `${RULES}\nThe person's name: ${who}.\nMedicines in this home (names only; ask get_today_status for times and expiry): ${shelf || "none yet"}.`;
+}
+
 export async function GET() {
-  return json({ live: !!env("OPENAI_LIVE_KEY"), models: MODELS() });
+  return json({ gemini: GEMINI_KEYS().length > 0, openai: !!env("OPENAI_LIVE_KEY"), gemini_models: GEMINI_MODELS(), openai_models: MODELS() });
+}
+
+async function geminiPass(body) {
+  if (!GEMINI_KEYS().length) return json({ error: "No Gemini key on the server." }, 503);
+  const now = Date.now(), problems = [];
+  for (const key of GEMINI_KEYS()) {
+    try {
+      const reply = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
+        method: "POST", signal: AbortSignal.timeout(10000),
+        headers: { "x-goog-api-key": key, "content-type": "application/json" },
+        body: JSON.stringify({ uses: 1, expireTime: new Date(now + 10 * 60000).toISOString(), newSessionExpireTime: new Date(now + 60000).toISOString() }),
+      });
+      const text = await reply.text();
+      if (!reply.ok) { problems.push(`token said ${reply.status}: ${text.slice(0, 160)}`); continue; }
+      const token = JSON.parse(text).name;
+      if (token) return json({ provider: "gemini", token, models: GEMINI_MODELS(), instructions: instructionsFor(body), tools: GEMINI_TOOLS });
+      problems.push("no token in reply");
+    } catch (p) { problems.push(p.message); }
+  }
+  return json({ error: "Gemini Live could not start.", problems }, 502);
 }
 
 export async function POST(request) {
-  if (!env("OPENAI_LIVE_KEY")) return json({ error: "Live voice is not switched on (no OPENAI_LIVE_KEY on the server)." }, 503);
   let body;
   try { body = await request.json(); } catch { return json({ error: "bad request" }, 400); }
+  if (body.provider === "gemini") return geminiPass(body);
+  if (!env("OPENAI_LIVE_KEY")) return json({ error: "OpenAI live voice is not switched on." }, 503);
   const sdp = String(body.sdp || "");
   if (!sdp.startsWith("v=") || sdp.length > 20000) return json({ error: "send the WebRTC offer" }, 400);
-  const who = String(body.who || "दादाजी").slice(0, 20);
-  const shelf = Array.isArray(body.shelf) ? body.shelf.slice(0, 60).map((m) => `${String(m.name || "").slice(0, 40)} (id ${String(m.id || "").slice(0, 20)})`).join("; ") : "";
-  const instructions = `${RULES}\nThe person's name: ${who}.\nMedicines in this home (names only; ask get_today_status for times and expiry): ${shelf || "none yet"}.`;
+  const instructions = instructionsFor(body);
 
   const problems = [];
   for (const model of MODELS()) {
