@@ -1,30 +1,43 @@
-// DAWAI DOST - screen 4 "Aaj" (today): the timetable, the "Li" ticks, and talking to Dawai Dost.
+// DAWAI DOST - today's timetable, "क्या आपने दवाई ले ली?", and talking to Dawai Dost.
 // The rules are in talk.js. This file draws the screen and runs the live voice.
 let taken = JSON.parse(store.dd_taken || "{}");
 const keepTaken = () => store.dd_taken = JSON.stringify(taken);
 
 // ---------- the timetable ----------
-function drawToday(){
+// Dadaji's copy has no buttons to learn: it only shows. Tapping a medicine asks "क्या आपने दवाई ले ली?".
+function ttHtml(forSetup){
   const rows = plan(meds, taken), s = slotNow();
-  $("#todayWhen").textContent = "अभी: " + SLOT_HI[s] + " · " + new Date().toLocaleDateString("hi-IN", {weekday:"long", day:"numeric", month:"long"});
-  $("#tt").innerHTML = rows.length ? SLOTS.map((slot)=>{
-    const r = rows.filter((x)=>x.slot===slot); if(!r.length) return "";
-    return `<div class="slot ${slot===s?"now":""}"><b>${SLOT_HI[slot]} · ${slot}</b>${r.map((x)=>`<div class="ttrow ${x.at?"done":""} ${x.expired?"exp":""}"><span>${esc(x.m.name)} <span class="small">${esc(x.m.strength||"")}</span>${x.expired?` <span class="chip bad">EXPIRED</span>`:""}</span>${x.expired ? `<span class="small">मत लीजिए</span>` : `<button data-tick="${x.m.id}" data-slot="${slot}">${x.at ? "✔ Li · "+x.at : "Li ✔"}</button>`}</div>`).join("")}</div>`;
-  }).join("") : `<p class="small">No medicine has a time yet. Choose times below (or when you add a medicine).</p>`;
-  if($("#times")) $("#times").innerHTML = meds.map((m)=>`<div class="ttrow"><span>${esc(m.name)}</span><span class="pick">${SLOTS.map((t)=>`<button type="button" data-med="${m.id}" data-t="${t}" class="${(m.when||[]).includes(t)?"sel":""}">${SLOT_HI[t]}</button>`).join("")}</span></div>`).join("") || `<p class="small">Almaari is empty.</p>`;
+  if(!rows.length) return `<p class="small">No medicine has a time yet. Choose times in Setup.</p>`;
+  return SLOTS.map((slot)=>{
+    const r = rows.filter((x)=>x.slot===slot).sort((p,q)=>(q.m.food==="Before food")-(p.m.food==="Before food")); if(!r.length) return ""; // before-food medicines first
+    const past = SLOTS.indexOf(slot) < SLOTS.indexOf(s);
+    return `<div class="slot ${slot===s?"now":""}"><b>${SLOT_HI[slot]} · ${slot}</b>${r.map((x)=>{
+      const food = FOOD_HI[x.m.food] ? `<span class="small"> · ${FOOD_HI[x.m.food]}</span>` : "", week = (x.m.days||[]).length ? ` <span class="chip grey">${DAY_HI[x.m.days[0]]}</span>` : "";
+      const state = x.expired ? `<span class="small">⛔ मत लीजिए</span>` : x.at ? `<span class="tk done">✔ ले ली · ${x.at}</span>` : `<span class="tk">${slot===s ? "⏳ अभी लेनी है" : past ? "⏳ बाकी" : "बाद में"}</span>`;
+      const fix = forSetup && !x.expired ? `<button data-fix="${x.m.id}" data-slot="${slot}">${x.at ? "Remove tick" : "Tick"}</button>` : state;
+      return `<div class="ttrow ${x.at?"done":""} ${x.expired?"exp":""}" ${forSetup ? "" : `data-id="${x.m.id}" data-slot="${slot}"`}><span>${esc(x.m.name)} <span class="small">${esc(x.m.strength||"")}</span>${food}${week}${x.expired?` <span class="chip bad">EXPIRED</span>`:""}</span>${fix}</div>`; }).join("")}</div>`;
+  }).join("");
 }
+function drawToday(){
+  $("#todayWhen").textContent = "अभी: " + SLOT_HI[slotNow()] + " · " + new Date().toLocaleDateString("hi-IN", {weekday:"long", day:"numeric", month:"long"});
+  $("#tt").innerHTML = ttHtml(false); drawSetTT();
+}
+function drawSetTT(){ if($("#setTT")) $("#setTT").innerHTML = ttHtml(true); }
 $("#tt").onclick = (e) => {
-  const b = e.target.closest("button[data-tick]"); if(!b) return; unlock();
-  const id = b.dataset.tick, slot = b.dataset.slot, day = taken[dayKey()] || {};
-  if(day[id+"|"+slot]){ untick(taken, id, slot); keepTaken(); drawToday(); return toast("Tick removed"); }
-  const r = tick(meds, taken, id, slot, who); keepTaken(); drawToday(); say(r.say);
+  const row = e.target.closest(".ttrow[data-id]"); if(!row) return; unlock();
+  const m = meds.find((x)=>x.id===row.dataset.id); if(!m) return;
+  const slot = row.dataset.slot, at = ((taken[dayKey()]||{})[m.id+"|"+slot]);
+  const box = $("#answer"); box.style.display = "block";
+  if(at){ const t = `${who}, ${m.name} ${SLOT_HI[slot]} की ${at} बजे ले ली गई थी।`; box.textContent = t; return say(t); }
+  box.innerHTML = `<b>${esc(m.name)}</b> · ${SLOT_HI[slot]}<div></div>`;
+  askTaken(m, slot, box.lastElementChild, true);
 };
-if($("#times")) $("#times").onclick = (e) => {
-  const b = e.target.closest("button[data-med]"); if(!b) return;
-  const m = meds.find((x)=>x.id===b.dataset.med), t = b.dataset.t; m.when = m.when || [];
-  m.when = m.when.includes(t) ? m.when.filter((x)=>x!==t) : SLOTS.filter((x)=>x===t || m.when.includes(x));
-  keep(); drawToday();
-};
+$("#setup").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-fix]"); if(!b) return;
+  const id = b.dataset.fix, slot = b.dataset.slot;
+  if((taken[dayKey()]||{})[id+"|"+slot]){ untick(taken, id, slot); keepTaken(); drawToday(); return toast("Tick removed"); }
+  const r = tick(meds, taken, id, slot, who); keepTaken(); drawToday(); toast(r.ok ? "Ticked" : r.say);
+});
 // Offline buttons: same rules, no internet, the phone's own voice if nothing is saved.
 $("#askDue").onclick = () => { unlock(); const t = answerDue(meds, taken, who); show(t); say(t); };
 $("#askLeft").onclick = () => { unlock(); const t = answerLeft(meds, taken, who); show(t); say(t); };
@@ -47,7 +60,8 @@ async function runTool(name, args){
   args = args || {};
   if(name === "medicine_in_view") return await seeMedicine(args);
   if(name === "get_today_status") return todayFacts(meds, taken, who);
-  if(name === "mark_dose_taken"){ const r = tick(meds, taken, args.medicine_id, args.slot, who); keepTaken(); drawToday(); liveNote((r.ok ? "✔ " : "✋ ") + r.say); return r; }
+  if(name === "mark_dose_taken"){ const r = tick(meds, taken, args.medicine_id, args.slot, who); keepTaken(); drawToday(); liveNote((r.ok ? "✔ " : "✋ ") + r.say);
+    if(r.ok && $("#askBox")) $("#askBox").innerHTML = `<div class="ask ok"><b>✔ ले ली · ${esc(r.at)}</b></div>`; return r; }
   return {ok:false, reason:"unknown_tool"};
 }
 // Camera mode: the AI read a pack. Our match rules decide which medicine it is, and our sentence is said.
@@ -57,11 +71,12 @@ async function seeMedicine(a){
   const read = `<div class="small">🎥 Live camera · the AI read: <b>${esc(a.name)}</b> ${esc(a.strength||"")} · our rules checked it</div>`;
   const m = r.status === "match" && meds.find((x)=>x.id === r.id);
   if(m){
-    showMed(m, true); $("#result").firstChild.insertAdjacentHTML("beforeend", read);
-    const s = slotNow(), e = expiryState(m), dueNow = (m.when||[]).includes(s);
+    const t = showMed(m, true); $("#result").firstChild.insertAdjacentHTML("beforeend", read);
     const repeat = lastSeen.id === m.id && Date.now() - lastSeen.at < 8000; lastSeen = {id:m.id, at:Date.now()};
-    return {status:"match", medicine_id:m.id, name:m.name, expired:e === "bad", due_now:dueNow, same_as_before:repeat,
-      say: sentence(m) + (e !== "bad" && (m.when||[]).length && !dueNow ? ` ध्यान दीजिए, ये ${SLOT_HI[s]} की दवा नहीं है।` : "")};
+    const due = t.timing.state === "due";
+    return {status:"match", medicine_id:m.id, name:m.name, expired:t.timing.state === "expired", timing:t.timing.state, slot:t.timing.slot || "", same_as_before:repeat,
+      say: t.parts.join(" "), ask_taken: due ? ASK_TAKEN : "",
+      next: due ? "Say the sentence, then ask ask_taken. If the person says yes (haan, le li), call mark_dose_taken with this medicine_id and slot now." : "Say the sentence only. Do not ask if it was taken."};
   }
   if(r.status === "none"){ $("#result").innerHTML = `<div class="card result"><span class="chip bad">NOT ADDED</span><h3>${esc(a.name)}</h3><div class="say">${esc(notAdded())}</div>${read}</div>`; return {status:"none", say:notAdded()}; }
   $("#result").innerHTML = `<div class="card result"><span class="chip soon">NOT SURE</span><div class="say">${esc(unsure())}</div>${read}</div>`;

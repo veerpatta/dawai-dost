@@ -98,3 +98,13 @@ body{padding-bottom:24px}
 #costCard summary{cursor:pointer;list-style:none}
 #scan .row .live{flex:1}
 @media (min-width:900px){ #list{display:block} .hbtn{font-size:17px;padding:9px 18px} }
+/* 19 Dec: "क्या आपने दवाई ले ली?" and the read-only timetable */
+.ask{margin:10px 0;padding:12px;border-radius:14px;background:#fff7e0;border:2px solid var(--gold);text-align:center}
+.ask b{font-size:22px;display:block;margin-bottom:8px}
+.ask .row{display:flex;gap:10px}.ask .row button{flex:1;font-size:20px;padding:16px 8px;border-radius:14px;font-weight:700}
+.ask .yes{background:var(--green);color:#fff;border:0}.ask .no{background:#fff;color:var(--ink);border:2px solid var(--line)}
+.ask.ok{background:#e4f5ea;border-color:var(--green)}.ask.ok b{color:var(--green);margin:0}
+.ask .heard{display:block;margin-top:6px}
+#tt .ttrow[data-id]{cursor:pointer}.tk{flex:none;font-weight:600;color:var(--muted)}.tk.done{color:var(--green)}
+.slot.now .tk{color:#b26a00}
+.setmed .opts select{width:auto;flex:1;min-width:140px;margin:0}
