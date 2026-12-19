@@ -12,15 +12,25 @@ function ttHtml(forSetup){
     const r = rows.filter((x)=>x.slot===slot).sort((p,q)=>(q.m.food==="Before food")-(p.m.food==="Before food")); if(!r.length) return ""; // before-food medicines first
     const past = SLOTS.indexOf(slot) < SLOTS.indexOf(s);
     return `<div class="slot ${slot===s?"now":""}"><b>${SLOT_HI[slot]} · ${slot}</b>${r.map((x)=>{
-      const food = FOOD_HI[x.m.food] ? `<span class="small"> · ${FOOD_HI[x.m.food]}</span>` : "", week = (x.m.days||[]).length ? ` <span class="chip grey">${DAY_HI[x.m.days[0]]}</span>` : "";
+      const food = foodAt(x.m, slot) ? `<span class="small"> · ${foodAt(x.m, slot)}</span>` : "", week = (x.m.days||[]).length ? ` <span class="chip grey">${DAY_HI[x.m.days[0]]}</span>` : "";
       const state = x.expired ? `<span class="small">⛔ मत लीजिए</span>` : x.at ? `<span class="tk done">✔ ले ली · ${x.at}</span>` : `<span class="tk">${slot===s ? "⏳ अभी लेनी है" : past ? "⏳ बाकी" : "बाद में"}</span>`;
       const fix = forSetup && !x.expired ? `<button data-fix="${x.m.id}" data-slot="${slot}">${x.at ? "Remove tick" : "Tick"}</button>` : state;
       return `<div class="ttrow ${x.at?"done":""} ${x.expired?"exp":""}" ${forSetup ? "" : `data-id="${x.m.id}" data-slot="${slot}"`}><span>${esc(x.m.name)} <span class="small">${esc(x.m.strength||"")}</span>${food}${week}${x.expired?` <span class="chip bad">EXPIRED</span>`:""}</span>${fix}</div>`; }).join("")}</div>`;
   }).join("");
 }
 function drawToday(){
-  $("#todayWhen").textContent = "अभी: " + SLOT_HI[slotNow()] + " · " + new Date().toLocaleDateString("hi-IN", {weekday:"long", day:"numeric", month:"long"});
+  const s = slotNow(), now = new Date();
+  $("#todayWhen").textContent = new Date().toLocaleDateString("hi-IN", {weekday:"long", day:"numeric", month:"long"});
   $("#tt").innerHTML = ttHtml(false); drawSetTT();
+  // The top card: one line Dadaji can read from far away.
+  const rows = plan(meds, taken), here = rows.filter((r)=>r.slot===s && !r.expired), left = here.filter((r)=>!r.at);
+  const later = rows.filter((r)=>!r.at && !r.expired && SLOTS.indexOf(r.slot) > SLOTS.indexOf(s));
+  const nb = typeof nextBell === "function" ? nextBell() : "";
+  $("#now").className = "card nowcard " + (left.length ? "due" : here.length ? "done" : "");
+  $("#now").innerHTML = `<div class="hello">🙏 नमस्ते ${esc(who)} · ${SLOT_HI[s]} ${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}</div>`
+    + (left.length ? `<div class="big1">⏳ अभी ${left.length} दवा लेनी है</div><div class="small">${esc(left.map((r)=>r.m.name).join(", "))}</div>`
+      : here.length ? `<div class="big1">✔ ${SLOT_HI[s]} की सब दवा ले ली</div>` : `<div class="big1">अभी कोई दवा नहीं</div>`)
+    + `<div class="small">${later.length ? "बाद में: " + later.length + " दवा" : ""}${nb ? " · 🔔 " + nb : ""}</div>`;
 }
 function drawSetTT(){ if($("#setTT")) $("#setTT").innerHTML = ttHtml(true); }
 $("#tt").onclick = (e) => {
@@ -53,13 +63,15 @@ function liveLog(who_, text){
   last.textContent += text; box.scrollTop = box.scrollHeight;
 }
 function liveNote(text){ const d = document.createElement("div"); d.className = "line note"; d.textContent = text; const box = chatBox(); box.style.display = "block"; box.appendChild(d); box.scrollTop = box.scrollHeight; }
-const chatBox = () => $(typeof liveBtn !== "undefined" && liveBtn === "liveCam" ? "#camChat" : "#chat");
+const CHAT = {talk:"#chat", liveCam:"#camChat", setupVoice:"#setupChat"};
+const chatBox = () => $(CHAT[typeof liveBtn !== "undefined" ? liveBtn : "talk"] || "#chat");
 
 // The voice AI asks; our rules answer. Nothing else can change the timetable.
 async function runTool(name, args){
   args = args || {};
   if(name === "medicine_in_view") return await seeMedicine(args);
   if(name === "get_today_status") return todayFacts(meds, taken, who);
+  if(SETUP_TOOLS[name]) return await SETUP_TOOLS[name](args);
   if(name === "mark_dose_taken"){ const r = tick(meds, taken, args.medicine_id, args.slot, who); keepTaken(); drawToday(); liveNote((r.ok ? "✔ " : "✋ ") + r.say);
     if(r.ok && $("#askBox")) $("#askBox").innerHTML = `<div class="ask ok"><b>✔ ले ली · ${esc(r.at)}</b></div>`; return r; }
   return {ok:false, reason:"unknown_tool"};
@@ -85,39 +97,88 @@ async function seeMedicine(a){
 const shelfList = () => meds.map((m)=>({id:m.id, name:m.name}));
 async function api(body){ const r = await fetch("/api/live", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body)}); const d = await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error || ("server " + r.status)); return d; }
 
-const BTN = {talk:"🎙️ Baat karo", liveCam:"🎥 Live dikhao"};
+const BTN = {talk:"🎙️ Baat karo", liveCam:"🎥 Live dikhao", setupVoice:"🎙️ Bol kar setup karo"};
 let liveBtn = "talk";
-async function startLive(camera){
-  camera = camera === true;
+// mode: "talk" (Dadaji talks), "cam" (Dadaji shows packs), "setup" (the grandson sets up by talking).
+async function startLive(mode){
+  if(mode === true) mode = "cam"; if(!mode || mode === false) mode = "talk";
   if(live) return stopLive();
   unlock();
-  if(!tryAllowed()) return tryLimit(); liveBtn = camera ? "liveCam" : "talk";
-  if(camera && !(stream && $("#v1").videoWidth)) return toast("The camera is not on. Allow the camera first.");
-  if(camera) $("#result").innerHTML = `<div class="card hint"><b>🎥 Live camera is on</b><br>Hold one medicine at a time in the dashed frame. Dawai Dost will name it.</div>`;
+  if(!tryAllowed()) return tryLimit(); liveBtn = mode === "cam" ? "liveCam" : mode === "setup" ? "setupVoice" : "talk";
+  let video = null;
+  if(mode === "cam"){ video = $("#v1"); if(!(stream && video.videoWidth)) return toast("The camera is not on. Allow the camera first."); }
+  if(mode === "setup"){ $("#c3").style.display = "block"; if(await startCam($("#v3"))) video = $("#v3"); }
+  if(mode === "cam") $("#result").innerHTML = `<div class="card hint"><b>🎥 Live camera is on</b><br>Hold one medicine at a time in the dashed frame. Dawai Dost will name it.</div>`;
   const btn = $("#" + liveBtn); btn.disabled = true; btn.textContent = "⏳ Jud raha hoon…";
   chatBox().innerHTML = "";
   const problems = [];
   let mic;
   try{ mic = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, channelCount:1}}); }
-  catch(e){ stopLive(); return liveNote("🎤 The microphone is not allowed. Use the buttons below."); }
-  for(const start of camera ? [startGemini] : [startGemini, startOpenAI]){ // only Gemini can see
-    try{ await start(mic, camera); break; }
+  catch(e){ stopLive(); return liveNote("🎤 The microphone is not allowed. Use the buttons instead."); }
+  for(const start of mode === "talk" ? [startGemini, startOpenAI] : [startGemini]){ // only Gemini can see and set up
+    try{ await start(mic, video, mode); break; }
     catch(e){ problems.push(e.message || String(e)); if(live){ live.close(true); live = null; } }
   }
   if(!live){ mic.getTracks().forEach((t)=>t.stop()); stopLive(); console.warn("live voice", problems);
-    if(camera){ $("#result").innerHTML = `<div class="card"><span class="chip grey">LIVE OFF</span><p>📴 Live camera could not start (${esc(problems.join(" · ").slice(0,140) || "no internet")}). Press the yellow button: it reads one photo, and "Scan me" stickers work with no internet.</p></div>`; return; }
-    return liveNote("📴 Live voice could not start (" + (problems.join(" · ").slice(0,160) || "no internet") + "). Use the buttons below: they work without internet."); }
-  live.mic = mic; live.screen = camera ? "scan" : "today";
+    if(mode === "cam"){ $("#result").innerHTML = `<div class="card"><span class="chip grey">LIVE OFF</span><p>📴 Live camera could not start (${esc(problems.join(" · ").slice(0,140) || "no internet")}). Press the yellow button: it reads one photo, and "Scan me" stickers work with no internet.</p></div>`; return; }
+    return liveNote("📴 Live voice could not start (" + (problems.join(" · ").slice(0,160) || "no internet") + ")." + (mode === "setup" ? " Tap a medicine below to set it up by hand." : " Use the buttons: they work without internet.")); }
+  live.mic = mic; live.screen = mode === "setup" ? "setup" : "scan";
   btn.disabled = false; btn.textContent = "⏹️ Band karo"; btn.classList.add("on");
-  liveNote(camera ? `🎥 (${live.name}) दवा कैमरे में दिखाइए। आप पूछ भी सकते हैं: "ये कौन सी दवा है?"` : `🎙️ (${live.name}) बोलिए… जैसे: "मैंने BP की गोली ले ली" या "अभी कौन सी दवा लेनी है?"`);
-  live.timer = setTimeout(()=>{ liveNote(TRY ? "⏱️ 1 minute over (try mode)." : "⏱️ 3 minutes over. Press the button to talk again."); stopLive(); }, TRY ? TRY_LIVE_MS : 180000); // keeps the cost small
+  liveNote(mode === "cam" ? `🎥 (${live.name}) दवा कैमरे में दिखाइए। आप पूछ भी सकते हैं: "ये कौन सी दवा है?"`
+    : mode === "setup" ? `🎙️ (${live.name}) बोलिए, जैसे: "Telma 40 सुबह नाश्ते के बाद, रोज़ एक गोली"। या दवा कैमरे में दिखाइए।`
+    : `🎙️ (${live.name}) बोलिए… जैसे: "मैंने BP की गोली ले ली" या "अभी कौन सी दवा लेनी है?"`);
+  const limit = TRY ? (mode === "setup" ? 2 * TRY_LIVE_MS : TRY_LIVE_MS) : mode === "setup" ? 600000 : 180000;
+  live.timer = setTimeout(()=>{ liveNote("⏱️ Time over. Press the button to talk again."); stopLive(); }, limit); // keeps the cost small
 }
 function stopLive(){
   if(live){ clearTimeout(live.timer); try{ live.close(); }catch(e){} if(live.mic) live.mic.getTracks().forEach((t)=>t.stop()); live = null; }
-  for(const id of ["talk","liveCam"]){ const b = $("#" + id); if(b){ b.disabled = false; b.textContent = BTN[id]; b.classList.remove("on"); } }
+  for(const id of Object.keys(BTN)){ const b = $("#" + id); if(b){ b.disabled = false; b.textContent = BTN[id]; b.classList.remove("on"); } }
+  if($("#c3") && $("#c3").style.display !== "none"){ $("#c3").style.display = "none"; if(screen === "setup") stopCam(); }
 }
-$("#talk").onclick = () => startLive(false);
-$("#liveCam").onclick = () => startLive(true);
+$("#talk").onclick = () => startLive("talk");
+$("#liveCam").onclick = () => startLive("cam");
+$("#setupVoice").onclick = () => startLive("setup");
+
+// ---------- setting up by voice: the AI asks, these tools change the timetable ----------
+const BELL_SLOTS = {morning:"Morning", afternoon:"Afternoon", evening:"Evening", night:"Night"};
+const SETUP_TOOLS = {
+  list_medicines: async () => ({medicines: meds.map((m)=>({medicine_id:m.id, name:m.name, strength:m.strength||"", for:m.use||"", in_timetable:(m.when||[]).length > 0, plan: whenText(m) || "not in the timetable", dose:m.dose||""}))}),
+  add_medicine: async (a) => {
+    const name = String(a.name||"").trim().slice(0,40), strength = String(a.strength||"").trim().slice(0,30);
+    if(!name) return {ok:false, say:"दवा का नाम फिर से बताइए।"};
+    let r = {status:"none"}; try{ r = await api({provider:"match", name, strength, shelf:meds.map((m)=>({id:m.id, name:m.name, strength:m.strength||""}))}); }catch(e){}
+    let m = r.status === "match" && meds.find((x)=>x.id === r.id);
+    const isNew = !m;
+    if(!m){ m = {id:"u"+Date.now(), name, strength, use:"", when:[], food:"", dose:"", days:[], expM:0, expY:0}; meds.unshift(m); keep(); }
+    refreshAll(); liveNote((isNew ? "➕ " : "✔ ") + m.name + (m.strength ? " " + m.strength : ""));
+    return {ok:true, medicine_id:m.id, name:m.name, strength:m.strength||"", new_medicine:isNew, plan_now: whenText(m) || "not in the timetable yet"};
+  },
+  set_schedule: async (a) => {
+    const m = meds.find((x)=>x.id === a.medicine_id); if(!m) return {ok:false, say:"ये दवा नहीं मिली। नाम फिर से बताइए।"};
+    const times = String(a.times||"").split(/[,\s]+/).map((t)=>BELL_SLOTS[t.toLowerCase()]).filter(Boolean);
+    if(!times.length) return {ok:false, say:"कब लेनी है? सुबह, दोपहर, शाम या रात?"};
+    const food = ["Before food","After food","Empty stomach","Bedtime"].includes(a.food) ? a.food : "";
+    const di = DAY_EN.findIndex((d)=>d.toLowerCase() === String(a.days||"").trim().toLowerCase());
+    const dose = ["1 tablet","2 tablets","Half tablet","1 spoon"].includes(a.dose) ? a.dose : "";
+    Object.assign(m, {when: SLOTS.filter((t)=>times.includes(t)), food, days: di >= 0 ? [di] : [], dose});
+    keep(); refreshAll();
+    const say = `ठीक है। ${m.name} ${whenText(m)}${DOSE_EN[dose] ? ", " + DOSE_EN[dose] : ""}। लिख लिया।`;
+    liveNote("✔ " + m.name + ": " + planLine(m));
+    return {ok:true, say, next:"Say the say sentence, then ask: और कोई दवा?"};
+  },
+  remove_from_timetable: async (a) => {
+    const m = meds.find((x)=>x.id === a.medicine_id); if(!m) return {ok:false, say:"ये दवा नहीं मिली।"};
+    m.when = []; keep(); refreshAll(); liveNote("✖ " + m.name + " taken out of the timetable");
+    return {ok:true, say:`${m.name} टाइमटेबल से हटा दी।`};
+  },
+  set_bell: async (a) => {
+    const slot = BELL_SLOTS[String(a.slot||"").toLowerCase()], t = String(a.time||"").match(/^(\d{1,2}):(\d{2})$/);
+    if(!slot || !t || +t[1] > 23 || +t[2] > 59) return {ok:false, say:"घंटी का समय फिर से बताइए, जैसे सात बजे।"};
+    bellCfg.t[slot] = t[1].padStart(2,"0") + ":" + t[2]; saveBell(bellCfg); drawBells(); refreshAll();
+    liveNote("🔔 " + SLOT_HI[slot] + " " + bellCfg.t[slot]);
+    return {ok:true, say:`${SLOT_HI[slot]} की घंटी ${bellCfg.t[slot]} बजे बजेगी।`};
+  },
+};
 
 // ---------- 1. Gemini Live (WebSocket, 16 kHz voice in, 24 kHz voice out) ----------
 const GEMINI_WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=";
@@ -125,12 +186,12 @@ const MIC_WORKLET = `class Mic extends AudioWorkletProcessor{process(i){const c=
 function b64(bytes){ let s = ""; for(let i=0;i<bytes.length;i+=0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i+0x8000)); return btoa(s); }
 function pcm16(floats){ const out = new Int16Array(floats.length); for(let i=0;i<floats.length;i++){ const v = Math.max(-1, Math.min(1, floats[i])); out[i] = v < 0 ? v*0x8000 : v*0x7fff; } return new Uint8Array(out.buffer); }
 
-async function startGemini(mic, camera){
+async function startGemini(mic, video, mode){
   let last = "";
   for(let attempt = 0; attempt < 3; attempt++){
-    const pass = await api({provider:"gemini", who, shelf:shelfList(), camera:!!camera});
+    const pass = await api({provider:"gemini", who, shelf:shelfList(), camera:!!video, mode: mode === "setup" ? "setup" : "dadaji"});
     const model = pass.models[attempt]; if(!model) break;
-    try{ await geminiSession(mic, pass, model, camera); return; }
+    try{ await geminiSession(mic, pass, model, video, mode); return; }
     catch(e){ last = model + ": " + e.message; if(live){ live.close(true); live = null; } }
   }
   throw new Error("Gemini " + last);
@@ -155,13 +216,13 @@ function geminiBill(g){
   if(!c.usage.length){ const sec = (Date.now()-c.t0)/1000; e.in_audio = Math.round(sec*32); e.in_image = c.frames*258; e.out_audio = Math.round(c.outSec*32); e.job += " (estimate)"; }
   e.min = 0; costAdd(e);
 }
-function geminiSession(mic, pass, model, camera){
+function geminiSession(mic, pass, model, camera, mode){
   return new Promise((ready, fail) => {
     const ws = new WebSocket(GEMINI_WS + encodeURIComponent(pass.token));
     const out = new AudioContext({sampleRate:24000}); let playAt = 0; const playing = new Set();
     let inCtx = null, node = null, src = null, started = false;
     const g = {name:"Gemini · " + model, ws, close(quiet){ clearInterval(g.frames); geminiBill(g); try{ ws.close(); }catch(e){} try{ node && node.disconnect(); src && src.disconnect(); inCtx && inCtx.close(); out.close(); }catch(e){} }};
-    g.cost = {model, job: camera ? "live camera" : "live talk", usage:[], t0:0, outSec:0, frames:0};
+    g.cost = {model, job: mode === "setup" ? "live setup" : camera ? "live camera" : "live talk", usage:[], t0:0, outSec:0, frames:0};
     live = g;
     const send = (o) => { if(ws.readyState === 1) ws.send(JSON.stringify(o)); };
     const failTimer = setTimeout(()=>{ if(!started) fail(new Error("no answer in 10 s")); }, 10000);
@@ -187,7 +248,7 @@ function geminiSession(mic, pass, model, camera){
           send({realtimeInput:{audio:{data:b64(pcm16(all)), mimeType:"audio/pcm;rate=16000"}}}); } };
         src.connect(node);
         // Camera mode: one small picture a second (640 px, JPEG) is enough to read a pack and keeps it cheap.
-        if(camera){ const v = $("#v1"), c = document.createElement("canvas"), t = document.createElement("canvas"); t.width = 32; t.height = 24;
+        if(camera){ const v = camera, c = document.createElement("canvas"), t = document.createElement("canvas"); t.width = 32; t.height = 24;
           let seen = null, prev = null, steady = 0, lastNudge = 0;
           g.frames = setInterval(()=>{ if(!v.videoWidth) return; const k = Math.min(1, 640/Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth*k); c.height = Math.round(v.videoHeight*k);
             c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); g.cost.frames++; send({realtimeInput:{video:{data:c.toDataURL("image/jpeg", .7).split(",")[1], mimeType:"image/jpeg"}}});
@@ -201,7 +262,7 @@ function geminiSession(mic, pass, model, camera){
             if(steady >= 1 && moved(seen, sig) > 0.06 && Date.now() - lastNudge > 4000){ seen = sig; lastNudge = Date.now(); send({realtimeInput:{text:"[CAMERA CHANGED]"}}); }
           }, 1000); }
         // Say hello first, so Dadaji knows it is listening.
-        send({realtimeInput:{text:"नमस्ते, शुरू करो।"}});
+        send({realtimeInput:{text: mode === "setup" ? "नमस्ते, setup शुरू करो।" : "नमस्ते, शुरू करो।"}});
         return ready();
       }
       if(ev.toolCall){

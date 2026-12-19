@@ -10,49 +10,65 @@
 </head>
 <body>
 <header><h1>💊 Dawai Dost</h1><span id="dot">…</span><button id="modeBtn" class="hbtn">⚙️ Setup</button></header>
-<div id="tryBar" style="display:none">🧪 <b>Try mode</b>: sample medicines, nothing is saved. <button id="tryFresh">↺ Start fresh</button> <a href="/">Use it for real →</a></div>
 <div id="shareBar" style="display:none"></div>
 <main>
 
 <!-- ============ DADAJI: the only screen Dadaji needs ============ -->
 <section id="scan">
+  <div id="tryCardTop" class="card welcome" style="display:none">
+    <b>👋 Try Dawai Dost in 1 minute</b>
+    <ol>
+      <li>Hold a medicine from your card in front of the camera and press the <b>yellow button</b>.</li>
+      <li>It tells you <b>when</b> to take it. If it is time now, just say <b>"हाँ"</b>.</li>
+      <li>Press <b>🔔 Ring the bell</b> to hear the reminder Dadaji gets.</li>
+      <li>Open <b>⚙️ Setup</b> and set up a medicine by talking.</li>
+    </ol>
+    <div class="row"><button id="tryRing" class="main">🔔 Ring the bell</button><button id="tryFresh">↺ Start fresh</button></div>
+    <p class="small">Sample medicines only. Nothing is saved after you close this page. <a href="/">Use it for real →</a></p>
+  </div>
+  <div id="now" class="card nowcard"></div>
   <div class="cols">
     <div>
-      <div class="cam" id="c1"><video id="v1" playsinline muted></video><div class="frame"></div><div class="sweep"></div><button class="flip" data-v="v1" title="Switch camera">🔄</button><div class="tip">Show the name on the pack</div></div>
+      <div class="cam" id="c1"><video id="v1" playsinline muted></video><div class="frame"></div><div class="sweep"></div><button class="flip" data-v="v1" title="Switch camera">🔄</button><div class="tip">दवा का नाम इस डिब्बे में रखिए</div></div>
       <input type="file" id="f1" accept="image/*" capture="environment" hidden>
       <button class="big" id="scanBtn">🔍 Yeh kaun si dawai hai?</button>
-      <div class="row"><button class="main live" id="talk">🎙️ Baat karo</button><button class="main live" id="liveCam">🎥 Live dikhao</button></div>
+      <div class="row two"><button class="main live" id="talk">🎙️ Baat karo</button><button class="main live" id="liveCam">🎥 Live dikhao</button></div>
       <div id="camChat" class="chat" style="display:none"></div>
       <div id="chat" class="chat" style="display:none"></div>
-      <p class="note">🤖 AI can be wrong. Always check the real pack and ask your doctor. Say: "मैंने BP की गोली ले ली" · "अभी कौन सी दवा लेनी है?"</p>
     </div>
     <div>
-      <div id="result"><div class="card hint"><b>Show a medicine to the camera</b><br>Keep the name and its number inside the dashed frame, then press the yellow button.<span class="wide"> On a laptop you can also press the space bar.</span></div></div>
-      <div class="card"><b>🗓️ Aaj ki dawai</b> <span class="small" id="todayWhen"></span><div id="tt"></div><p class="small" style="margin:6px 0 0">दवा पर टैप कीजिए: मैं पूछूँगा "क्या आपने दवाई ले ली?"</p>
-        <div class="row" style="margin-top:10px"><button id="askDue">⏰ Abhi kya lena hai?</button><button id="askLeft">📋 Kya bacha hai?</button><button id="askExp">⛔ Kya expire hua?</button></div>
+      <div id="result"><div class="card hint"><b>दवा कैमरे में दिखाइए</b><br>Then press the yellow button.<span class="wide"> On a laptop you can also press the space bar.</span></div></div>
+      <div class="card"><div class="cardhead"><b>🗓️ Aaj ki dawai</b><span class="small" id="todayWhen"></span></div><div id="tt"></div>
+        <p class="small" style="margin:8px 0 0">दवा पर टैप कीजिए: मैं पूछूँगा "क्या आपने दवाई ले ली?"</p>
         <div class="say" id="answer" style="display:none"></div>
+        <div class="row asks"><button id="askDue">⏰ अभी क्या लेना है?</button><button id="askLeft">📋 क्या बचा है?</button><button id="askExp">⛔ Expire?</button></div>
       </div>
+      <p class="note">🤖 AI can be wrong. Always check the real pack and ask your doctor.</p>
     </div>
   </div>
 </section>
 
 <!-- ============ SETUP: one page for the grandson ============ -->
 <section id="setup">
-  <h2>Setup <span class="small">for the grandson · everything on one page</span></h2>
-  <div class="card">
-    <b>1 · Who is this for?</b>
-    <select id="who"><option>दादाजी</option><option>दादीजी</option><option>नानाजी</option><option>नानीजी</option></select>
+  <div class="sethead"><h2>⚙️ Setup</h2><label class="who">for <select id="who"><option>दादाजी</option><option>दादीजी</option><option>नानाजी</option><option>नानीजी</option></select></label></div>
+
+  <div class="card voicecard">
+    <b>🎙️ Set up by talking</b>
+    <p class="small">Press the button and talk. Dawai Dost asks one short question at a time ("सुबह लेनी है?") and you just say <b>हाँ</b> or <b>नहीं</b>. You can also show the pack to the camera.</p>
+    <div class="cam small-cam" id="c3" style="display:none"><video id="v3" playsinline muted></video><div class="frame"></div></div>
+    <button class="big" id="setupVoice">🎙️ Bol kar setup karo</button>
+    <div id="setupChat" class="chat" style="display:none"></div>
   </div>
 
   <div class="card">
-    <b>2 · Medicines and their times</b> <span class="small" id="count"></span>
-    <p class="small">Tap सुबह / दोपहर / शाम / रात to set when each medicine is taken (from the doctor's prescription). Then choose before or after food, and "सिर्फ गुरुवार" for a weekly medicine.</p>
-    <button class="main" id="openAdd" style="width:100%;margin-bottom:6px">➕ Add a new medicine</button>
+    <div class="cardhead"><b>💊 Dadaji's medicines</b><span class="small" id="count"></span></div>
     <div id="list"></div>
+    <div class="row two" style="margin-top:10px"><button class="main" id="openPick">➕ Add from the list</button><button id="openAdd">📸 New medicine (photo)</button></div>
+    <div id="pickBox" style="display:none"><input id="pickFind" placeholder="Search: Telma, Dolo…"><div id="pickList"></div></div>
   </div>
 
   <div class="card" id="add" style="display:none">
-    <b>3 · Add a medicine</b> <span class="small">take 1 to 4 photos, the AI fills the boxes, you check them</span>
+    <b>📸 Add a new medicine</b> <span class="small">take 1 to 4 photos, the AI fills the boxes, you check them</span>
     <div class="cols" style="margin-top:10px">
       <div>
         <div class="cam"><video id="v2" playsinline muted></video><button class="flip" data-v="v2" title="Switch camera">🔄</button><div class="tip">Name side first, then the expiry side</div></div>
@@ -68,45 +84,71 @@
         <div class="row"><div><label>Expiry month</label><select id="aM"></select></div><div><label>Expiry year</label><select id="aY"></select></div></div>
         <label>What is it for?</label><select id="aUse"></select>
         <input id="aOther" placeholder="Type in Hindi, like: घुटनों का दर्द" style="display:none;margin-top:8px">
-        <label>When?</label><div class="pick" id="aWhen"></div>
-        <label>With food?</label><select id="aFood"><option value="">Not sure</option><option>After food</option><option>Before food</option></select>
-        <label>Which days?</label><select id="aDays"><option value="">Every day</option><option value="0">Only Sunday</option><option value="1">Only Monday</option><option value="2">Only Tuesday</option><option value="3">Only Wednesday</option><option value="4">Only Thursday</option><option value="5">Only Friday</option><option value="6">Only Saturday</option></select>
-        <label>How much?</label><select id="aDose"><option value="">As the doctor said</option><option>1 tablet</option><option>2 tablets</option><option>Half tablet</option><option>1 spoon</option></select>
-        <button class="big" id="saveBtn" style="margin-top:12px">💾 Save this medicine</button>
+        <button class="big" id="saveBtn" style="margin-top:12px">💾 Save, then choose its time</button>
+        <button id="cancelAdd" style="width:100%;margin-top:8px">Cancel</button>
       </div>
     </div>
   </div>
 
   <div class="card">
-    <b>4 · Put it on Dadaji's phone</b>
-    <p class="small">Open Dawai Dost on Dadaji's phone and scan this code with its camera: all medicines and times copy over. No account, no server: the list travels inside the code.</p>
-    <button class="main" id="shareBtn">📲 Show the code for Dadaji's phone</button>
+    <div class="cardhead"><b>🔔 Reminders</b><label class="switch"><input type="checkbox" id="bellOn"> Ring</label></div>
+    <p class="small">The app rings and asks "क्या आपने दवाई ले ली?" at these times while it is open. For alarms even when the app is closed, add them to the phone's calendar.</p>
+    <div class="bells" id="bells"></div>
+    <div class="row two" style="margin-top:10px"><button id="bellTest">🔔 Test the bell</button><button id="bellCal">📅 Phone calendar alarms</button></div>
+  </div>
+
+  <div class="card">
+    <b>📲 Put it on Dadaji's phone</b>
+    <p class="small">Open Dawai Dost on Dadaji's phone and scan this code with its camera: all medicines, times and bells copy over. No account, no server.</p>
+    <button class="main" id="shareBtn" style="width:100%">📲 Show the code</button>
     <div id="shareBox"></div>
   </div>
 
-  <div class="card">
-    <b>5 · Today's ticks</b> <span class="small">Dadaji answers "हाँ, ले ली" on his screen. Fix a wrong tick here.</span>
+  <details class="card">
+    <summary><b>✔ Today's ticks</b> <span class="small">fix a wrong tick</span></summary>
     <div id="setTT"></div>
-  </div>
+  </details>
 
-  <div class="card">
-    <b>6 · Extras</b>
-    <div class="row" style="margin-top:10px"><button id="stickers">🖨️ Print "Scan me" stickers</button><button id="warm">⚡ Prepare all voices</button><button id="restore">↺ Put back the starter medicines</button><button id="tryCard">🖨️ Print the "Try it" QR card</button></div>
+  <details class="card">
+    <summary><b>🧰 More</b> <span class="small">stickers, voices, keynote card, AI cost</span></summary>
+    <div class="row" style="margin-top:10px"><button id="stickers">🖨️ "Scan me" stickers</button><button id="warm">⚡ Prepare all voices</button><button id="restore">↺ Starter medicines</button><button id="tryCard">🖨️ "Try it" QR card</button></div>
     <div class="small" id="warmMsg" style="margin-top:8px"></div>
+    <div id="costCard" style="margin-top:12px"><b>💰 AI kharcha</b> <span class="small">how much the AI costs, in rupees</span><div id="costBox"></div></div>
     <p class="note">Medicines are saved only on this device.</p>
-  </div>
+  </details>
 
-  <details class="card" id="costCard"><summary><b>💰 AI kharcha</b> <span class="small">how much the AI costs, in rupees</span></summary><div id="costBox"></div></details>
   <button class="big" id="backBtn">👴 Back to Dadaji's screen</button>
 </section>
 <p class="note" style="text-align:center;font-size:15px;margin:20px 0 4px">Made with ❤️ by your grandson <b>Pujit Kothari</b></p>
 
 </main>
+
+<!-- one medicine's plan: opens over the page -->
+<div id="sheet" class="sheet" style="display:none"><div class="sheetbox">
+  <div class="cardhead"><b id="shName"></b><button id="shClose" class="x">✕</button></div>
+  <label>When? (from the doctor's prescription)</label><div class="pick big4" id="shWhen"></div>
+  <label>With food?</label><div class="pick" id="shFood"></div>
+  <label>Which days?</label><select id="shDays"></select>
+  <label>How much?</label><div class="pick" id="shDose"></div>
+  <div class="say small" id="shSay"></div>
+  <button class="big" id="shSave">✔ Save</button>
+  <div class="row two" style="margin-top:8px"><button id="shOff">Take out of timetable</button><button class="danger" id="shDel">🗑️ Delete</button></div>
+</div></div>
+
+<!-- the bell: full screen when it is time -->
+<div id="bell" class="bell" style="display:none"><div class="bellbox">
+  <div class="ring">⏰</div><h2 id="bellTitle"></h2><div id="bellList"></div>
+  <b class="q">क्या आपने दवाई ले ली?</b>
+  <button class="yes" id="bellYes">✔ हाँ, ले ली</button>
+  <button id="bellLater">⏰ 10 मिनट बाद याद दिलाना</button>
+  <span class="small heard" id="bellHeard"></span>
+</div></div>
 <div id="toast"></div>
 <script src="/store.js"></script>
 <script src="/cost.js"></script>
 <script src="/talk.js"></script>
 <script src="/app.js"></script>
 <script src="/live.js"></script>
+<script src="/bell.js"></script>
 </body>
 </html>

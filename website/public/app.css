@@ -108,3 +108,53 @@ body{padding-bottom:24px}
 #tt .ttrow[data-id]{cursor:pointer}.tk{flex:none;font-weight:600;color:var(--muted)}.tk.done{color:var(--green)}
 .slot.now .tk{color:#b26a00}
 .setmed .opts select{width:auto;flex:1;min-width:140px;margin:0}
+
+/* ---------- 19 Dec (2): calmer screens, voice setup, the bell ---------- */
+#dot{display:none}
+.cardhead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.row.two>*{flex:1 1 0;min-width:0}
+.welcome{background:#fffaf0;border:2px solid var(--gold)}
+.welcome b{font-size:19px}.welcome ol{margin:8px 0 10px;padding-left:22px}.welcome li{margin:4px 0}
+.welcome a{color:var(--teal);font-weight:600}
+.nowcard{padding:14px 16px}.nowcard .hello{font-size:15px;color:var(--muted)}
+.nowcard .big1{font-size:24px;font-weight:800;margin:2px 0}
+.nowcard.due{background:#fff3d6;border-color:#f0d9a0}.nowcard.due .big1{color:#8a5a00}
+.nowcard.done{background:#e4f5ea;border-color:#bfe3cb}.nowcard.done .big1{color:var(--green)}
+#scan .row.two{margin-top:10px}#scan .row.two .live{margin:0;font-size:17px;padding:13px 8px}
+.asks{margin-top:10px}.asks button{flex:1;padding:10px 6px;font-size:14px;background:#f1f4f3}
+.sethead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.sethead h2{margin:0}.who{display:flex;align-items:center;gap:8px;margin:0;font-size:15px}.who select{width:auto;padding:8px 10px}
+.voicecard{background:linear-gradient(135deg,#0f4c4a,#16706c);color:#fff;border:0}
+.voicecard .small{color:#d7ecea}.voicecard b{font-size:19px}
+.voicecard button.big{margin-top:6px}
+#setupVoice.on{background:var(--red);color:#fff;box-shadow:0 4px 0 #7f1d1d}
+.voicecard .chat .dost{background:#ffffff1f;color:#fff}.voicecard .chat .you{background:#ffffffe6;color:var(--ink)}.voicecard .chat .note{color:#d7ecea}
+.small-cam{aspect-ratio:16/9;max-width:360px;margin:8px auto 10px}
+.medrow{display:flex;width:100%;align-items:center;gap:12px;text-align:left;background:none;border-radius:0;border-bottom:1px solid var(--line);padding:12px 2px;font-weight:400}
+.medrow:last-child{border-bottom:0}
+.medrow .dotc{width:12px;height:44px;border-radius:6px;flex:none}
+.medrow .mr{flex:1;min-width:0}.medrow b{font-size:18px}
+.medrow .plan{color:var(--teal);font-weight:600;font-size:15px}
+.medrow .edit{flex:none;font-size:18px;background:#eef3f2;border-radius:99px;padding:6px 10px}
+#pickBox{margin-top:10px}#pickBox input{margin-bottom:6px}#pickList{max-height:360px;overflow:auto}
+.sheet{position:fixed;inset:0;background:#0a1f1ecc;z-index:20;align-items:flex-end;justify-content:center}
+.sheetbox{background:#fff;width:100%;max-width:560px;border-radius:22px 22px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+.sheetbox .cardhead b{font-size:21px}.x{padding:6px 12px;border-radius:99px}
+.pick.big4{display:grid;grid-template-columns:repeat(4,1fr)}.pick.big4 button{padding:12px 4px;font-size:18px;display:flex;flex-direction:column;align-items:center}
+.pick.big4 small{font-size:11px;opacity:.75;font-weight:400}
+#shSay{font-size:16px;color:var(--teal);margin:12px 0}
+.switch{display:flex;align-items:center;gap:6px;font-weight:700;margin:0;font-size:15px;color:var(--ink)}.switch input{width:22px;height:22px}
+.bells{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
+.bellt{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;background:#f6f3ec;border-radius:12px;padding:6px 10px;color:var(--ink);font-size:16px}
+.bellt input{width:auto;padding:8px}
+.bell{position:fixed;inset:0;z-index:30;background:#0f4c4af2;align-items:center;justify-content:center;padding:16px}
+.bellbox{background:#fff;border-radius:24px;padding:20px;width:100%;max-width:480px;text-align:center;display:flex;flex-direction:column;gap:10px}
+.bellbox .ring{font-size:64px;animation:shake .5s ease-in-out infinite alternate}
+@keyframes shake{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}
+.bellbox h2{margin:0;font-size:24px}
+.bellmed{display:flex;justify-content:space-between;gap:10px;background:#f6f3ec;border-radius:12px;padding:10px 14px;text-align:left}
+.bellmed b{font-size:20px}.bellmed span{color:var(--teal);font-weight:600}
+.bellbox .q{font-size:24px;margin-top:6px}
+.bellbox button{font-size:20px;padding:16px}.bellbox .yes{background:var(--green);color:#fff;font-size:24px;padding:20px}
+details.card summary{cursor:pointer}
+@media (min-width:900px){ .sheet{align-items:center} .sheetbox{border-radius:22px} .bells{grid-template-columns:repeat(4,1fr)} #list{display:block} }

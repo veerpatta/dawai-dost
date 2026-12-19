@@ -24,7 +24,7 @@ const RULES = `You are "Dawai Dost", a kind helper for an elderly person in a ho
 Speak simple, warm Hindi (Hinglish words like "BP", "sugar", "tablet" are fine). Short sentences. Speak slowly.
 You can ONLY do these jobs:
 1. Tick a dose when the person says they took a medicine (for example "Maine BP ki goli le li"): call mark_dose_taken.
-2. Say which medicines are due now, which are still left today, and which have expired: call get_today_status and use its say_ sentences.
+2. Say which medicines are due now (times go with meals: morning = breakfast, night = dinner), which are still left today, and which have expired: call get_today_status and use its say_ sentences.
 3. When a medicine is due now, ask "क्या आपने दवाई ले ली?". If the person says yes (haan, le li, kha li), call mark_dose_taken with that medicine_id and slot "now". If no, say kindly to take it and tell you after.
 - Some medicines are weekly (only_on_days, like only Thursday) and some are taken before or after food (with_food). Say these from get_today_status; never change them.
 Rules you must never break:
@@ -69,14 +69,57 @@ CAMERA MODE: you can see the person's camera (about one picture a second).
 - The app sends you the note "[CAMERA CHANGED]" when the picture changes. Then look at the newest picture: if a medicine pack is in it, call medicine_in_view; if there is no pack, say nothing at all.
 - Start with one short line: "कैमरे में दवा दिखाइए, मैं बताऊँगा।"`;
 
+// Setup mode: the grandson (or a judge) sets up the timetable by talking. Short yes/no questions.
+const SETUP_RULES = `You are "Dawai Dost Setup". You help a grandson (or a visitor trying the app) set up an elderly person's medicine timetable by voice, fast.
+Speak short, simple Hindi (Hinglish is fine). Ask ONE short question at a time. Prefer yes/no questions, so the person can just say "haan" or "nahin".
+For each medicine:
+1. Get the medicine: the person says its name, or holds the pack to the camera (then read the brand name and strength printed on it). Call add_medicine with name and strength. Use the medicine_id it returns. Say its name back.
+2. Times: if the person has not said them, ask one by one: "सुबह लेनी है?", "दोपहर?", "शाम?", "रात?". Morning goes with breakfast (नाश्ता), afternoon with lunch, night with dinner.
+3. Food: ask "खाने से पहले या खाने के बाद?" Other answers: खाली पेट (Empty stomach), सोने से पहले (Bedtime), or not sure.
+4. Days: ask "रोज़ लेनी है?" If no, ask which day of the week (weekly medicines like vitamin D are often once a week).
+5. Dose: ask "एक गोली?" If no, ask how much: 2 tablets, half tablet, 1 spoon, or as the doctor said.
+6. Say the whole plan in one short sentence and ask "ठीक है?". On yes, call set_schedule. Then say its "say" sentence and ask "और कोई दवा?"
+If the person says everything at once ("Telma 40 subah nashte ke baad roz ek goli"), do not ask again: call add_medicine, then confirm once and call set_schedule.
+Other jobs: change a bell time ("सुबह की घंटी सात बजे") with set_bell (24-hour HH:MM). Take a medicine out with remove_from_timetable. To hear what is set up, call list_medicines.
+Rules you must never break:
+- The times and doses come only from the person (the doctor's prescription). Never suggest a time, a dose or a medicine. If the person is not sure, say "पर्चे में देखकर बताइए" and leave it.
+- No medical advice of any kind. For such questions say "Ye sawaal doctor se poochhiye."
+- Never say something was saved unless the tool returned ok: true.
+- If the camera shows no clear name, say "दवा का नाम कैमरे के पास लाइए". The app may send "[CAMERA CHANGED]" when the picture changes: if a new pack is in view, read it; if not, stay quiet.
+Start with: "नमस्ते! चलिए टाइमटेबल बनाते हैं। दवा का नाम बताइए, या कैमरे में दिखाइए।"`;
+const SETUP_TOOLS = [
+  { type: "function", name: "list_medicines", description: "All medicines in the app, with their timetable plan.", parameters: { type: "object", properties: {}, required: [], additionalProperties: false }, strict: true },
+  { type: "function", name: "add_medicine", description: "Find this medicine in the app, or add it if it is new. Returns medicine_id.",
+    parameters: { type: "object", properties: {
+      name: { type: "string", description: "Brand name with its number, like Telma 40" },
+      strength: { type: "string", description: "Strength like 40 mg, or empty" },
+    }, required: ["name", "strength"], additionalProperties: false }, strict: true },
+  { type: "function", name: "set_schedule", description: "Save when and how this medicine is taken. Only after the person said yes to the plan.",
+    parameters: { type: "object", properties: {
+      medicine_id: { type: "string", description: "medicine_id from add_medicine" },
+      times: { type: "string", description: "Comma list from: Morning, Afternoon, Evening, Night" },
+      food: { type: "string", enum: ["Before food", "After food", "Empty stomach", "Bedtime", "Not sure"], description: "Before or after the meal of that time" },
+      days: { type: "string", description: "every day, or one English weekday like Thursday" },
+      dose: { type: "string", enum: ["1 tablet", "2 tablets", "Half tablet", "1 spoon", "As the doctor said"], description: "How much each time" },
+    }, required: ["medicine_id", "times", "food", "days", "dose"], additionalProperties: false }, strict: true },
+  { type: "function", name: "remove_from_timetable", description: "Take a medicine out of the timetable.",
+    parameters: { type: "object", properties: { medicine_id: { type: "string", description: "medicine_id" } }, required: ["medicine_id"], additionalProperties: false }, strict: true },
+  { type: "function", name: "set_bell", description: "Change the reminder bell time for one time of day.",
+    parameters: { type: "object", properties: {
+      slot: { type: "string", enum: ["Morning", "Afternoon", "Evening", "Night"], description: "Which bell" },
+      time: { type: "string", description: "24-hour time HH:MM, like 07:30" },
+    }, required: ["slot", "time"], additionalProperties: false }, strict: true },
+];
+
 // The tools, in Gemini's shape.
-const GEMINI_TOOLS = (camera) => [...TOOLS, ...(camera ? [SEE_TOOL] : [])].map((t) => ({ name: t.name, description: t.description,
+const GEMINI_TOOLS = (camera, setup) => (setup ? SETUP_TOOLS : [...TOOLS, ...(camera ? [SEE_TOOL] : [])]).map((t) => ({ name: t.name, description: t.description,
   parameters: Object.keys(t.parameters.properties).length ? { type: "OBJECT", properties: Object.fromEntries(Object.entries(t.parameters.properties).map(([k, v]) => [k, { type: "STRING", description: v.description, ...(v.enum ? { enum: v.enum } : {}) }])), required: t.parameters.required } : undefined,
 }));
 
 function instructionsFor(body) {
   const who = String(body.who || "दादाजी").slice(0, 20);
   const shelf = Array.isArray(body.shelf) ? body.shelf.slice(0, 60).map((m) => `${String(m.name || "").slice(0, 40)} (id ${String(m.id || "").slice(0, 20)})`).join("; ") : "";
+  if (body.mode === "setup") return `${SETUP_RULES}\nThe elderly person is: ${who}.\nMedicines already in the app (name and id): ${shelf || "none yet"}.`;
   return `${RULES}${body.camera ? CAMERA_RULES : ""}\nThe person's name: ${who}.\nMedicines in this home (names only; ask get_today_status for times and expiry): ${shelf || "none yet"}.`;
 }
 
@@ -97,7 +140,7 @@ async function geminiPass(body) {
       const text = await reply.text();
       if (!reply.ok) { problems.push(`token said ${reply.status}: ${text.slice(0, 160)}`); continue; }
       const token = JSON.parse(text).name;
-      if (token) return json({ provider: "gemini", token, models: GEMINI_MODELS(), instructions: instructionsFor(body), tools: GEMINI_TOOLS(!!body.camera) });
+      if (token) return json({ provider: "gemini", token, models: GEMINI_MODELS(), instructions: instructionsFor(body), tools: GEMINI_TOOLS(!!body.camera, body.mode === "setup") });
       problems.push("no token in reply");
     } catch (p) { problems.push(p.message); }
   }
