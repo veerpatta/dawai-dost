@@ -46,6 +46,20 @@ function packTalk(m){
   const dose = tm.state === "due" && DOSE[m.dose] ? DOSE[m.dose] + "।" : "";
   return {parts:[`${who}, ये ${m.name} है।${use ? " ये "+use+" की दवा है।" : ""}`, tm.say, dose, end].filter(Boolean), timing:tm};
 }
+// For judges who do not read Hindi: the same message in plain English (try mode only).
+const SLOT_EN = {Morning:"morning", Afternoon:"afternoon", Evening:"evening", Night:"night"};
+const MEAL_EN = {Morning:"breakfast", Afternoon:"lunch", Evening:"evening snack", Night:"dinner"};
+function foodEn(m, s){ return m.food === "Before food" ? "before " + MEAL_EN[s] : m.food === "After food" ? "after " + MEAL_EN[s] : m.food === "Empty stomach" ? "on an empty stomach" : m.food === "Bedtime" ? "at bedtime" : ""; }
+function enTalk(m, tm){
+  const head = `In English: "This is ${m.name}${m.use ? ", for " + m.use.toLowerCase() : ""}.`;
+  const st = tm && tm.state, s = slotNow();
+  const plans = (m.when||[]).map((t)=>[SLOT_EN[t], foodEn(m, t)].filter(Boolean).join(" ")).join(" and ");
+  const days = (m.days||[]).length ? "only on " + m.days.map((d)=>DAY_EN[d]).join(", ") : "";
+  const tail = st === "due" ? ` Take it now, ${foodEn(m, s) || "as the doctor said"}."` : st === "later" ? ` Not now: take it ${days ? days + ", " : ""}${plans}."`
+    : st === "not_today" ? ` Take it ${days}. Today is ${DAY_EN[new Date().getDay()]}, so not today."` : st === "done" ? ` You already took it today. Do not take it again."`
+    : st === "expired" ? ` It has EXPIRED. Do not take it."` : st === "no_time" ? ` It has no time in the timetable."` : `"`;
+  return head + tail;
+}
 const notAdded = () => `${who}, ये दवा अभी जोड़ी नहीं गई है। पहले इस दवा को जोड़िए।`;
 const unsure = () => `मुझे पक्का नहीं है। दवा का नाम और नंबर कैमरे के पास लाकर फिर दिखाइए।`;
 
@@ -138,7 +152,7 @@ function medCard(m){
 }
 function showMed(m, quiet){
   const t = packTalk(m), text = t.parts.join(" ");
-  $("#result").innerHTML = `<div class="card result">${medCard(m)}<div class="say">${esc(text)}</div><div id="askBox"></div><button id="again">🔊 Sunao phir se</button></div>`;
+  $("#result").innerHTML = `<div class="card result">${medCard(m)}<div class="say">${esc(text)}</div>${TRY ? `<div class="en">${esc(enTalk(m, t.timing))}</div>` : ""}<div id="askBox"></div><button id="again">🔊 Sunao phir se</button></div>`;
   $("#again").onclick = () => sayAll(t.parts);
   const real = !m.sticker && meds.some((x)=>x.id===m.id);
   if(quiet){ if(t.timing.state === "due" && real) askTaken(m, t.timing.slot, $("#askBox"), false); return t; } // the live voice says it and asks
@@ -151,7 +165,7 @@ let asking = null;
 function askTaken(m, slot, box, listen){
   if(!box) return; stopListening();
   const mid = meds.find((x)=>x.id===m.id) || m;
-  box.innerHTML = `<div class="ask"><b>${esc(ASK_TAKEN)}</b><div class="row"><button class="yes">✔ हाँ, ले ली</button><button class="no">✖ अभी नहीं</button></div><span class="small heard"></span></div>`;
+  box.innerHTML = `<div class="ask"><b>${esc(ASK_TAKEN)}</b>${TRY ? `<span class="en">"Did you take your medicine?" Say हाँ (haan) or tap.</span>` : ""}<div class="row"><button class="yes">✔ हाँ, ले ली</button><button class="no">✖ अभी नहीं</button></div><span class="small heard"></span></div>`;
   const done = (ans) => { stopListening(); answerTaken(mid, slot, box, ans); };
   box.querySelector(".yes").onclick = () => { unlock(); done("yes"); };
   box.querySelector(".no").onclick = () => { unlock(); done("no"); };
@@ -426,8 +440,8 @@ $("#scanBtn").onclick = scan;
   $("#aUse").innerHTML = `<option value="">Choose…</option>` + Object.keys(cfg.uses).map((u)=>`<option>${u}</option>`).join("") + `<option>Other</option>`;
   if(!store.dd_seeded){ addStarter(); store.dd_seeded = 1;
     if(TRY){ meds.push(...TRY_EXTRA.map((m)=>({...m}))); meds.forEach((m)=>{ if(TRY_PLAN[m.id]) Object.assign(m, TRY_PLAN[m.id]); }); keep(); } }
-  if(TRY){ $("#tryCardTop").style.display = "block"; $("#tryFresh").onclick = () => { sessionStorage.clear(); location.reload(); }; }
   resetAdd(); go("scan"); loadScript(CDN.read); checkShare();
+  if(TRY && typeof startTour === "function") startTour();
   if(cfg.ai){
     await voiceFor(notAdded()); await voiceFor(unsure());
     if(!TRY && matchMedia("(min-width: 900px)").matches) warm(); // a laptop on Wi-Fi: get every voice ready in the background

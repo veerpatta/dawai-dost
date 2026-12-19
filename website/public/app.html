@@ -11,24 +11,21 @@
 <body>
 <header><h1>💊 Dawai Dost</h1><span id="dot">…</span><button id="modeBtn" class="hbtn">⚙️ Setup</button></header>
 <div id="shareBar" style="display:none"></div>
+<div id="tour" style="display:none">
+  <div class="tdots" id="tDots"></div>
+  <div class="tstep" id="tStep"></div>
+  <h3 id="tTitle"></h3>
+  <p id="tText"></p>
+  <div id="tAction"></div>
+  <div class="row two tnav"><button id="tBack">← Back</button><button id="tNext" class="main">Next →</button></div>
+</div>
 <main>
 
 <!-- ============ DADAJI: the only screen Dadaji needs ============ -->
 <section id="scan">
-  <div id="tryCardTop" class="card welcome" style="display:none">
-    <b>👋 Try Dawai Dost in 1 minute</b>
-    <ol>
-      <li>Hold a medicine from your card in front of the camera and press the <b>yellow button</b>.</li>
-      <li>It tells you <b>when</b> to take it. If it is time now, just say <b>"हाँ"</b>.</li>
-      <li>Press <b>🔔 Ring the bell</b> to hear the reminder Dadaji gets.</li>
-      <li>Open <b>⚙️ Setup</b> and set up a medicine by talking.</li>
-    </ol>
-    <div class="row"><button id="tryRing" class="main">🔔 Ring the bell</button><button id="tryFresh">↺ Start fresh</button></div>
-    <p class="small">Sample medicines only. Nothing is saved after you close this page. <a href="/">Use it for real →</a></p>
-  </div>
   <div id="now" class="card nowcard"></div>
   <div class="cols">
-    <div>
+    <div id="camCol">
       <div class="cam" id="c1"><video id="v1" playsinline muted></video><div class="frame"></div><div class="sweep"></div><button class="flip" data-v="v1" title="Switch camera">🔄</button><div class="tip">दवा का नाम इस डिब्बे में रखिए</div></div>
       <input type="file" id="f1" accept="image/*" capture="environment" hidden>
       <button class="big" id="scanBtn">🔍 Yeh kaun si dawai hai?</button>
@@ -38,7 +35,7 @@
     </div>
     <div>
       <div id="result"><div class="card hint"><b>दवा कैमरे में दिखाइए</b><br>Then press the yellow button.<span class="wide"> On a laptop you can also press the space bar.</span></div></div>
-      <div class="card"><div class="cardhead"><b>🗓️ Aaj ki dawai</b><span class="small" id="todayWhen"></span></div><div id="tt"></div>
+      <div class="card" id="ttCard"><div class="cardhead"><b>🗓️ Aaj ki dawai</b><span class="small" id="todayWhen"></span></div><div id="tt"></div>
         <p class="small" style="margin:8px 0 0">दवा पर टैप कीजिए: मैं पूछूँगा "क्या आपने दवाई ले ली?"</p>
         <div class="say" id="answer" style="display:none"></div>
         <div class="row asks"><button id="askDue">⏰ अभी क्या लेना है?</button><button id="askLeft">📋 क्या बचा है?</button><button id="askExp">⛔ Expire?</button></div>
@@ -60,7 +57,7 @@
     <div id="setupChat" class="chat" style="display:none"></div>
   </div>
 
-  <div class="card">
+  <div class="card" id="listCard">
     <div class="cardhead"><b>💊 Dadaji's medicines</b><span class="small" id="count"></span></div>
     <div id="list"></div>
     <div class="row two" style="margin-top:10px"><button class="main" id="openPick">➕ Add from the list</button><button id="openAdd">📸 New medicine (photo)</button></div>
@@ -90,14 +87,14 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="bellCard">
     <div class="cardhead"><b>🔔 Reminders</b><label class="switch"><input type="checkbox" id="bellOn"> Ring</label></div>
     <p class="small">The app rings and asks "क्या आपने दवाई ले ली?" at these times while it is open. For alarms even when the app is closed, add them to the phone's calendar.</p>
     <div class="bells" id="bells"></div>
     <div class="row two" style="margin-top:10px"><button id="bellTest">🔔 Test the bell</button><button id="bellCal">📅 Phone calendar alarms</button></div>
   </div>
 
-  <div class="card">
+  <div class="card" id="shareCard">
     <b>📲 Put it on Dadaji's phone</b>
     <p class="small">Open Dawai Dost on Dadaji's phone and scan this code with its camera: all medicines, times and bells copy over. No account, no server.</p>
     <button class="main" id="shareBtn" style="width:100%">📲 Show the code</button>
@@ -138,7 +135,7 @@
 <!-- the bell: full screen when it is time -->
 <div id="bell" class="bell" style="display:none"><div class="bellbox">
   <div class="ring">⏰</div><h2 id="bellTitle"></h2><div id="bellList"></div>
-  <b class="q">क्या आपने दवाई ले ली?</b>
+  <b class="q">क्या आपने दवाई ले ली?</b><span class="en">"Did you take your medicine?"</span>
   <button class="yes" id="bellYes">✔ हाँ, ले ली</button>
   <button id="bellLater">⏰ 10 मिनट बाद याद दिलाना</button>
   <span class="small heard" id="bellHeard"></span>
@@ -150,5 +147,6 @@
 <script src="/app.js"></script>
 <script src="/live.js"></script>
 <script src="/bell.js"></script>
+<script src="/tour.js"></script>
 </body>
 </html>
