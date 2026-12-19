@@ -1,0 +1,94 @@
+// DAWAI DOST - "Aaj ki dawai" (today's medicine timetable), 19 Dec 2026.
+// This file is the RULES only: no buttons, no internet. The same rules answer the
+// voice AI's questions and the offline buttons, so the answer is always the same.
+// The AI never decides if a dose was taken or if a medicine is expired: this code does.
+
+const SLOTS = ["Morning", "Afternoon", "Night"];
+const SLOT_HI = {Morning:"सुबह", Afternoon:"दोपहर", Night:"रात"};
+
+// Morning until 12 noon, afternoon until 5 pm, then night.
+function slotNow(now){ const h = (now || new Date()).getHours(); return h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Night"; }
+function dayKey(now){ const d = now || new Date(); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
+function clock(d){ return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0"); }
+
+// Medicines print only month and year: good till the last day of that month.
+function expiryState(m, now){
+  if(!m.expM || !m.expY) return "none";
+  const days = Math.floor((new Date(m.expY, m.expM, 0, 23, 59, 59) - (now || new Date())) / 864e5);
+  return days < 0 ? "bad" : days <= 30 ? "soon" : "ok";
+}
+
+// taken = {"2026-12-19": {"s1|Morning": "08:10"}}. Only today's day is looked at.
+function plan(meds, taken, now){
+  const day = (taken || {})[dayKey(now)] || {};
+  const rows = [];
+  for(const s of SLOTS) for(const m of meds){
+    if(!(m.when || []).includes(s)) continue;
+    rows.push({m, slot:s, at: day[m.id + "|" + s] || "", expired: expiryState(m, now) === "bad"});
+  }
+  return rows;
+}
+const nameOf = (m) => m.name;
+const list = (a) => a.length <= 1 ? a.join("") : a.slice(0,-1).join(", ") + " और " + a[a.length-1];
+
+// ---------- the answers (Hindi), all decided by our rules ----------
+function answerDue(meds, taken, who, now){
+  const s = slotNow(now), rows = plan(meds, taken, now).filter((r)=>r.slot === s);
+  if(!rows.length) return `${who}, अभी ${SLOT_HI[s]} की कोई दवा टाइमटेबल में नहीं है।`;
+  const bad = rows.filter((r)=>r.expired).map((r)=>nameOf(r.m));
+  const left = rows.filter((r)=>!r.at && !r.expired).map((r)=>nameOf(r.m));
+  let t = left.length ? `${who}, अभी ${SLOT_HI[s]} की ये दवा लेनी बाकी है: ${list(left)}।` : `${who}, ${SLOT_HI[s]} की सारी दवा ले ली गई है।`;
+  if(bad.length) t += ` ${list(bad)} एक्सपायर हो गई है, इसे मत लीजिए।`;
+  return t;
+}
+function answerLeft(meds, taken, who, now){
+  const rows = plan(meds, taken, now).filter((r)=>!r.at && !r.expired);
+  if(!plan(meds, taken, now).length) return `${who}, टाइमटेबल में अभी कोई दवा नहीं है। Almaari में दवा का समय चुनिए।`;
+  if(!rows.length) return `${who}, आज की सारी दवा ले ली गई है। शाबाश!`;
+  const parts = SLOTS.map((s)=>{ const n = rows.filter((r)=>r.slot===s).map((r)=>nameOf(r.m)); return n.length ? `${SLOT_HI[s]}: ${list(n)}` : ""; }).filter(Boolean);
+  return `${who}, आज ये दवा अभी बाकी है। ${parts.join("। ")}।`;
+}
+function answerExpired(meds, who, now){
+  const bad = meds.filter((m)=>expiryState(m, now)==="bad").map(nameOf);
+  const soon = meds.filter((m)=>expiryState(m, now)==="soon").map(nameOf);
+  let t = bad.length ? `${who}, ये दवा एक्सपायर हो गई है, इन्हें मत लीजिए: ${list(bad)}।` : `${who}, कोई दवा एक्सपायर नहीं हुई है।`;
+  if(soon.length) t += ` ${list(soon)} जल्दी एक्सपायर होने वाली है।`;
+  return t;
+}
+
+// ---------- ticking a dose ----------
+// Returns {ok, say, ...}. Refuses: unknown medicine, an expired medicine, a time it is not
+// in the timetable for, or a dose already ticked (so nobody takes it twice by mistake).
+function tick(meds, taken, id, slot, who, now){
+  now = now || new Date();
+  const m = meds.find((x)=>x.id === id);
+  if(!m) return {ok:false, reason:"not_on_shelf", say:`${who}, ये दवा Almaari में नहीं है।`};
+  if(!slot || slot === "now") slot = slotNow(now);
+  if(!SLOTS.includes(slot)) return {ok:false, reason:"bad_time", say:"समय समझ नहीं आया।"};
+  if(expiryState(m, now) === "bad") return {ok:false, reason:"expired", say:`रुकिए ${who}! ${m.name} एक्सपायर हो गई है। इसे मत लीजिए, घर वालों को बताइए।`};
+  if(!(m.when || []).includes(slot)){
+    const times = (m.when || []).map((t)=>SLOT_HI[t]);
+    return {ok:false, reason:"not_this_time", say: times.length ? `${m.name} टाइमटेबल में ${list(times)} की है, ${SLOT_HI[slot]} की नहीं। मैंने टिक नहीं किया।` : `${m.name} का समय टाइमटेबल में नहीं है। मैंने टिक नहीं किया।`};
+  }
+  const k = dayKey(now), day = taken[k] || (taken[k] = {}), key = m.id + "|" + slot;
+  if(day[key]) return {ok:false, reason:"already_ticked", at:day[key], say:`${who}, ${m.name} ${SLOT_HI[slot]} की ${day[key]} बजे ही ले ली गई थी। दोबारा मत लीजिए।`};
+  day[key] = clock(now);
+  for(const old of Object.keys(taken)) if(old !== k) delete taken[old]; // keep only today
+  return {ok:true, medicine:m.name, slot, at:day[key], say:`ठीक है ${who}, ${m.name} ${SLOT_HI[slot]} की दवा ले ली, लिख लिया।`};
+}
+function untick(taken, id, slot, now){ const day = taken[dayKey(now)]; if(day) delete day[id + "|" + slot]; }
+
+// Everything the voice AI may know, as plain facts. No dose advice is in here.
+function todayFacts(meds, taken, who, now){
+  now = now || new Date();
+  return {
+    person: who, time_now: clock(now), slot_now: slotNow(now),
+    timetable: plan(meds, taken, now).map((r)=>({medicine_id:r.m.id, name:r.m.name, strength:r.m.strength||"", for:r.m.use||"", slot:r.slot, taken: !!r.at, taken_at:r.at || null, expired:r.expired})),
+    shelf: meds.map((m)=>({medicine_id:m.id, name:m.name, strength:m.strength||"", for:m.use||"", times:m.when||[], expiry: expiryState(m, now)})),
+    say_due_now: answerDue(meds, taken, who, now),
+    say_left_today: answerLeft(meds, taken, who, now),
+    say_expired: answerExpired(meds, who, now),
+  };
+}
+
+if(typeof module !== "undefined") module.exports = {SLOTS, SLOT_HI, slotNow, dayKey, expiryState, plan, answerDue, answerLeft, answerExpired, tick, untick, todayFacts};

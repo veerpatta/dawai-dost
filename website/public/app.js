@@ -251,6 +251,8 @@ function go(name){
   if(name==="scan"){ $("#result").innerHTML = IDLE; startCam($("#v1")); }
   if(name==="add") startCam($("#v2"));
   if(name==="shelf") drawShelf();
+  if(name==="today") drawToday();
+  else if(typeof stopLive === "function" && typeof live !== "undefined" && live) stopLive();
 }
 document.querySelector("nav").onclick = (e) => { const b=e.target.closest("button"); if(b){ unlock(); go(b.dataset.go); } };
 $("#scanBtn").onclick = scan;
