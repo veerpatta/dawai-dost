@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { STARTER, USES, status, readers, readPhotos, matchMedicine, speak, ping } from "../../../lib/brain.js";
 import { SAMPLE_STRIP } from "../../../lib/sample.js";
+import { metered } from "../../../lib/meter.js";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ const json = (data, code = 200) => Response.json(data, { status: code });
 const goodPhoto = (p) => typeof p === "string" && p.length > 100 && p.length < 1_500_000;
 const YEAR = "31536000";
 
-export async function GET(request, context) {
+export const GET = metered(async function GET(request, context) {
   const { action } = await context.params;
   const query = new URL(request.url).searchParams;
   if (action === "config") return json({ ...status(), starter: STARTER, uses: USES });
@@ -61,9 +62,9 @@ export async function GET(request, context) {
     return json(result);
   }
   return json({ error: "not found" }, 404);
-}
+});
 
-export async function POST(request, context) {
+export const POST = metered(async function POST(request, context) {
   const { action } = await context.params;
   let body;
   try { body = await request.json(); } catch { return json({ error: "bad request" }, 400); }
@@ -84,4 +85,4 @@ export async function POST(request, context) {
     return json({ ...matchMedicine(guess, shelf), guess, model, ms, tried });
   }
   return json({ error: "not found" }, 404);
-}
+});

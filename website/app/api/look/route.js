@@ -4,6 +4,7 @@
 // decide which printed date is the EXPIRY, and both AIs must agree on it.
 import { USES } from "../../../lib/brain.js";
 import { claudeRead } from "../../../lib/claude.js";
+import { metered, chargeGemini } from "../../../lib/meter.js";
 import { DATE_QUESTION, decideDates, agree } from "../../../lib/dates.js";
 
 export const maxDuration = 60;
@@ -41,6 +42,7 @@ async function geminiOnce(photos, key, model) {
   });
   if (!r.ok) throw new Error(`Gemini ${model} ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const j = await r.json();
+  chargeGemini(model, "careful read", j, key === (process.env.GEMINI_API_KEY_FREE || "").trim());
   return (j.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
 }
 
@@ -126,7 +128,7 @@ function match(guess, shelf) {
   });
 }
 
-export async function POST(request) {
+export const POST = metered(async function POST(request) {
   let body;
   try { body = await request.json(); } catch { return json({ status: "error", message: "Bad request." }, 400); }
   const photos = (Array.isArray(body.photos) ? body.photos : []).filter(goodPhoto).slice(0, 8);
@@ -146,4 +148,4 @@ export async function POST(request) {
   const fits = match(guess, shelf);
   if (fits.length === 1) return json({ status: "match", id: fits[0].id, guess });
   return json({ status: fits.length ? "unsure" : "none", guess });
-}
+});

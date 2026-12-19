@@ -50,9 +50,10 @@ nav button.on{color:var(--teal);background:#e6f2f1}
 .ttrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.ttrow:last-child{border:0}
 .ttrow button{flex:none;padding:10px 14px}.ttrow.done button{background:#e4f5ea;color:var(--green)}.ttrow.exp{opacity:.75}
 #times .pick button{padding:8px 10px;font-size:14px}
-#talk.on{background:var(--red);color:#fff;box-shadow:0 4px 0 #7f1d1d}
-#chat{margin-top:12px;max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:6px}
-#chat .line{padding:8px 12px;border-radius:12px;font-size:17px}#chat .you{background:#e9efee;align-self:flex-end}#chat .dost{background:#e6f2f1;color:var(--teal)}#chat .note{font-size:14px;color:var(--muted);background:none;padding:2px 4px}
+button.live{width:100%;margin-top:10px;font-size:18px;padding:14px}
+#liveCam.on,#talk.on{background:var(--red);color:#fff;box-shadow:0 4px 0 #7f1d1d}
+.chat{margin-top:12px;max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.chat .line{padding:8px 12px;border-radius:12px;font-size:17px}.chat .you{background:#e9efee;align-self:flex-end}.chat .dost{background:#e6f2f1;color:var(--teal)}.chat .note{font-size:14px;color:var(--muted);background:none;padding:2px 4px}
 
 /* ---------- laptop and projector ---------- */
 @media (min-width:900px){
@@ -73,3 +74,12 @@ nav button.on{color:var(--teal);background:#e6f2f1}
   #toast{bottom:36px;font-size:18px}
 }
 @media (min-width:1300px){#list{grid-template-columns:repeat(3,1fr)}}
+
+/* Kharcha (AI cost) screen */
+.costTop{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.costTop .card{display:flex;flex-direction:column;gap:2px;text-align:center}
+.costTop b{font-size:24px;color:var(--teal)}
+table.ct{width:100%;border-collapse:collapse;font-size:14px}
+table.ct th,table.ct td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+table.ct th{font-size:12px;color:var(--muted);font-weight:600}
+#cost h3{margin:0 0 8px}
