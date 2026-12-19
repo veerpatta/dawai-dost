@@ -119,12 +119,33 @@ async function startGemini(mic, camera){
   }
   throw new Error("Gemini " + last);
 }
+// Note what one Gemini Live call used, for the Kharcha screen.
+// Gemini sends usageMetadata as the call goes on: each message counts one model turn.
+// If it sends none, we estimate from time: about 32 tokens a second of voice, 258 a picture.
+window.__liveUsage = [];
+function geminiBill(g){
+  const c = g.cost; if(!c || !c.t0 || g.billed || typeof costAdd !== "function") return; g.billed = true;
+  window.__liveUsage = c.usage;
+  const e = {co:"google", model:c.model, job:c.job, in_text:0, in_image:0, in_audio:0, out_text:0, out_audio:0};
+  const add = (list, side) => { for(const d of list || []){ const m = String(d.modality||"").toUpperCase(), t = d.tokenCount||0;
+    if(side === "in") (m === "IMAGE" || m === "VIDEO") ? e.in_image += t : m === "AUDIO" ? e.in_audio += t : e.in_text += t;
+    else m === "AUDIO" ? e.out_audio += t : e.out_text += t; } };
+  for(const u of c.usage){
+    if(u.promptTokensDetails && u.promptTokensDetails.length) add(u.promptTokensDetails, "in"); else e.in_text += u.promptTokenCount||0;
+    const outs = u.responseTokensDetails || u.candidatesTokensDetails;
+    if(outs && outs.length) add(outs, "out"); else e.out_text += (u.responseTokenCount||u.candidatesTokenCount||0);
+    e.out_text += u.thoughtsTokenCount||0;
+  }
+  if(!c.usage.length){ const sec = (Date.now()-c.t0)/1000; e.in_audio = Math.round(sec*32); e.in_image = c.frames*258; e.out_audio = Math.round(c.outSec*32); e.job += " (estimate)"; }
+  e.min = 0; costAdd(e);
+}
 function geminiSession(mic, pass, model, camera){
   return new Promise((ready, fail) => {
     const ws = new WebSocket(GEMINI_WS + encodeURIComponent(pass.token));
     const out = new AudioContext({sampleRate:24000}); let playAt = 0; const playing = new Set();
     let inCtx = null, node = null, src = null, started = false;
-    const g = {name:"Gemini · " + model, ws, close(quiet){ clearInterval(g.frames); try{ ws.close(); }catch(e){} try{ node && node.disconnect(); src && src.disconnect(); inCtx && inCtx.close(); out.close(); }catch(e){} }};
+    const g = {name:"Gemini · " + model, ws, close(quiet){ clearInterval(g.frames); geminiBill(g); try{ ws.close(); }catch(e){} try{ node && node.disconnect(); src && src.disconnect(); inCtx && inCtx.close(); out.close(); }catch(e){} }};
+    g.cost = {model, job: camera ? "live camera" : "live talk", usage:[], t0:0, outSec:0, frames:0};
     live = g;
     const send = (o) => { if(ws.readyState === 1) ws.send(JSON.stringify(o)); };
     const failTimer = setTimeout(()=>{ if(!started) fail(new Error("no answer in 10 s")); }, 10000);
@@ -139,8 +160,9 @@ function geminiSession(mic, pass, model, camera){
     ws.onerror = () => {};
     ws.onmessage = async (m) => {
       let ev; try{ ev = JSON.parse(typeof m.data === "string" ? m.data : await m.data.text()); }catch(e){ return; }
+      if(ev.usageMetadata) g.cost.usage.push(ev.usageMetadata);
       if(ev.setupComplete){
-        started = true; clearTimeout(failTimer);
+        started = true; clearTimeout(failTimer); g.cost.t0 = Date.now();
         inCtx = new AudioContext({sampleRate:16000});
         await inCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([MIC_WORKLET], {type:"application/javascript"})));
         src = inCtx.createMediaStreamSource(mic); node = new AudioWorkletNode(inCtx, "mic");
@@ -151,7 +173,7 @@ function geminiSession(mic, pass, model, camera){
         // Camera mode: one small picture a second (640 px, JPEG) is enough to read a pack and keeps it cheap.
         if(camera){ const v = $("#v1"), c = document.createElement("canvas");
           g.frames = setInterval(()=>{ if(!v.videoWidth) return; const k = Math.min(1, 640/Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth*k); c.height = Math.round(v.videoHeight*k);
-            c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); send({realtimeInput:{video:{data:c.toDataURL("image/jpeg", .7).split(",")[1], mimeType:"image/jpeg"}}}); }, 1000); }
+            c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); g.cost.frames++; send({realtimeInput:{video:{data:c.toDataURL("image/jpeg", .7).split(",")[1], mimeType:"image/jpeg"}}}); }, 1000); }
         // Say hello first, so Dadaji knows it is listening.
         send({realtimeInput:{text:"नमस्ते, शुरू करो।"}});
         return ready();
@@ -168,7 +190,7 @@ function geminiSession(mic, pass, model, camera){
         const d = part.inlineData; if(!d || !d.data) continue;
         const bin = atob(d.data), bytes = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
         const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1), f = new Float32Array(pcm.length); for(let i=0;i<pcm.length;i++) f[i] = pcm[i] / 32768;
-        const ab = out.createBuffer(1, f.length, 24000); ab.copyToChannel(f, 0);
+        const ab = out.createBuffer(1, f.length, 24000); ab.copyToChannel(f, 0); g.cost.outSec += f.length / 24000;
         const s = out.createBufferSource(); s.buffer = ab; s.connect(out.destination);
         playAt = Math.max(playAt, out.currentTime + 0.05); s.start(playAt); playAt += ab.duration;
         playing.add(s); s.onended = () => playing.delete(s);
@@ -195,6 +217,9 @@ async function startOpenAI(mic){
   await pc.setRemoteDescription({type:"answer", sdp:data.sdp});
   o.name = "OpenAI · " + data.model;
   await new Promise((ok, no) => { if(dc.readyState === "open") return ok(); dc.onopen = ok; setTimeout(()=>no(new Error("OpenAI: no connection in 10 s")), 10000); });
+  // GPT-Live is billed by the minute the call is open.
+  const t0 = Date.now(), shut = o.close;
+  o.close = () => { if(!o.billed && typeof costAdd === "function"){ o.billed = true; costAdd({co:"openai", model:data.model || "gpt-live", job:"live talk", min:(Date.now()-t0)/60000}); } shut(); };
 }
 function send(obj){ if(live && live.dc && live.dc.readyState === "open") live.dc.send(JSON.stringify(obj)); }
 async function onEvent(ev){

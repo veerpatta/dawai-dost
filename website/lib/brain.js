@@ -1,4 +1,5 @@
 // DAWAI DOST - the brain (runs on the server, keys never reach the phone)
+import { chargeGemini, chargeOpenAI, chargeChars } from "./meter.js";
 import { claudeRead, claudeModel } from "./claude.js";
 
 export const USES = {
@@ -80,7 +81,9 @@ async function gemini(model, body, key = env("GEMINI_API_KEY")) {
     body: JSON.stringify(body),
   });
   if (!reply.ok) throw new Error(`Gemini ${model} said ${reply.status}: ${(await reply.text()).slice(0, 160)}`);
-  return reply.json();
+  const answer = await reply.json();
+  chargeGemini(model, (body.generationConfig?.responseModalities || []).includes("AUDIO") ? "voice" : "read pack", answer, !!key && key === env("GEMINI_API_KEY_FREE"));
+  return answer;
 }
 
 // Reading a label needs no long "thinking", and thinking is what makes the AI slow.
@@ -176,6 +179,7 @@ async function openaiRead(photos) {
     if (reply.status === 403 || reply.status === 404) { lastProblem = new Error(`OpenAI ${model} said ${reply.status}: ${(await reply.text()).slice(0, 160)}`); continue; }
     if (!reply.ok) throw new Error(`OpenAI ${model} said ${reply.status}: ${(await reply.text()).slice(0, 160)}`);
     const answer = await reply.json();
+    chargeOpenAI(model, "read pack", answer);
     const guess = parseReply(answer?.choices?.[0]?.message?.content);
     if (!guess) throw new Error("the OpenAI reply could not be understood");
     return { guess, model: "openai:" + model };
@@ -297,6 +301,7 @@ async function elevenLabsVoice(text) {
     body: JSON.stringify({ text, model_id: env("ELEVENLABS_MODEL", "eleven_multilingual_v2") }),
   });
   if (!reply.ok) throw new Error(`ElevenLabs said ${reply.status}: ${(await reply.text()).slice(0, 160)}`);
+  chargeChars("elevenlabs", env("ELEVENLABS_MODEL", "eleven_multilingual_v2"), "voice", text);
   return { audio: Buffer.from(await reply.arrayBuffer()), type: "audio/mpeg", provider: "elevenlabs" };
 }
 
@@ -338,6 +343,7 @@ async function openaiVoice(text) {
     body: JSON.stringify({ model: env("OPENAI_TTS_MODEL", "gpt-4o-mini-tts"), voice: env("OPENAI_VOICE", "ash"), input: text, response_format: "mp3" }),
   });
   if (!reply.ok) throw new Error(`OpenAI voice said ${reply.status}: ${(await reply.text()).slice(0, 160)}`);
+  chargeChars("openai", env("OPENAI_TTS_MODEL", "gpt-4o-mini-tts"), "voice", text);
   return { audio: Buffer.from(await reply.arrayBuffer()), type: "audio/mpeg", provider: "openai" };
 }
 

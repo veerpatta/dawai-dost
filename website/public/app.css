@@ -74,3 +74,12 @@ button.live{width:100%;margin-top:10px;font-size:18px;padding:14px}
   #toast{bottom:36px;font-size:18px}
 }
 @media (min-width:1300px){#list{grid-template-columns:repeat(3,1fr)}}
+
+/* Kharcha (AI cost) screen */
+.costTop{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.costTop .card{display:flex;flex-direction:column;gap:2px;text-align:center}
+.costTop b{font-size:24px;color:var(--teal)}
+table.ct{width:100%;border-collapse:collapse;font-size:14px}
+table.ct th,table.ct td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+table.ct th{font-size:12px;color:var(--muted);font-weight:600}
+#cost h3{margin:0 0 8px}

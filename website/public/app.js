@@ -253,6 +253,7 @@ function go(name){
   if(name==="add") startCam($("#v2"));
   if(name==="shelf") drawShelf();
   if(name==="today") drawToday();
+  if(name==="cost") drawCost();
 }
 document.querySelector("nav").onclick = (e) => { const b=e.target.closest("button"); if(b){ unlock(); go(b.dataset.go); } };
 $("#scanBtn").onclick = scan;
