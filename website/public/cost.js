@@ -1,5 +1,5 @@
 // DAWAI DOST - Kharcha: how much the AI costs, in rupees.
-// Every paid AI call is noted on this device (localStorage "dd_cost"):
+// Every paid AI call is noted on this device (store "dd_cost"):
 //  - server calls (reading a pack, voices) send what they used in the "x-ai-cost" header,
 //  - live calls (Gemini Live, OpenAI GPT-Live) are noted by live.js when they end.
 // We store what was USED (tokens, minutes, characters). Rupees are worked out
@@ -29,9 +29,9 @@ const COMPANY = { google:"Google (Gemini)", anthropic:"Anthropic (Claude)", open
 const NEW_PRICES = new Date(2027, 0, 1).getTime();
 const KINDS = ["in_text","in_image","in_audio","out_text","out_audio"];
 
-const costRate = () => parseFloat(localStorage.dd_usd_inr) || 96;   // 1 US$ in rupees (change on the screen)
-function costLedger(){ try{ return JSON.parse(localStorage.dd_cost || "[]"); }catch(e){ return []; } }
-function costSave(rows){ localStorage.dd_cost = JSON.stringify(rows.slice(-3000)); }
+const costRate = () => parseFloat(store.dd_usd_inr) || 96;   // 1 US$ in rupees (change on the screen)
+function costLedger(){ try{ return JSON.parse(store.dd_cost || "[]"); }catch(e){ return []; } }
+function costSave(rows){ store.dd_cost = JSON.stringify(rows.slice(-3000)); }
 const priceFor = (e) => PRICES.find((p)=>p.co===e.co && p.test.test(String(e.model||"").toLowerCase())) || { label:e.model, src:"estimate" };
 
 function usd(e){
@@ -55,7 +55,7 @@ function costAdd(entries){
     rows.push({ ...e, at: e.at || Date.now(), id: e.id || Math.random().toString(36).slice(2,10) });
   }
   costSave(rows);
-  if(document.querySelector("#cost.on")) drawCost();
+  if(document.querySelector("#setup.on")) drawCost();
 }
 
 // Read the bill on every reply from our own server.
@@ -129,7 +129,7 @@ function drawCost(){
       <p class="small">1 US$ = ₹ <input id="usdInr" type="number" step="0.1" min="50" max="200" value="${costRate()}" style="width:80px"> (Dec 2026 approx; change it if the rate moves)</p>
       <p class="small">Counted on this phone or laptop only, from what each AI said it used. Live calls are counted by tokens when Gemini reports them, otherwise by minutes. The real bill is on Google AI Studio, the Anthropic Console and the OpenAI usage page. Free-key calls cost ₹0.</p>
       <button class="main" id="costClear">Clear this list</button></div>`;
-  document.getElementById("usdInr").onchange = (ev)=>{ const v = parseFloat(ev.target.value); if(v>=50 && v<=200){ localStorage.dd_usd_inr = v; drawCost(); } };
+  document.getElementById("usdInr").onchange = (ev)=>{ const v = parseFloat(ev.target.value); if(v>=50 && v<=200){ store.dd_usd_inr = v; drawCost(); } };
   const clr = document.getElementById("costClear");
   clr.onclick = ()=>{ if(clr.dataset.sure){ costSave([]); drawCost(); } else { clr.dataset.sure = 1; clr.textContent = "Tap again to clear"; } };
 }

@@ -6,10 +6,10 @@ const MONTHS = ["जनवरी","फरवरी","मार्च","अप्
 const IDLE = $("#result").innerHTML;
 const TINT = {"Blood pressure":"#b3261e", "Sugar (diabetes)":"#6a4fb3", "Heart":"#c2185b", "Cholesterol":"#b26a00", "Thyroid":"#00796b", "Gas / acidity":"#2e7d32", "Fever and pain":"#1565c0", "Pain and swelling":"#4e6ab8", "Bones (calcium)":"#5d6d7e", "Vitamin / strength":"#ef6c00", "Allergy / cold":"#00838f", "Infection (antibiotic)":"#6d4c41"};
 let cfg = {ai:false, voice:"browser", starter:[], uses:{}};
-let meds = JSON.parse(localStorage.dd_meds || "[]");
-let who = localStorage.dd_who || "दादाजी";
+let meds = JSON.parse(store.dd_meds || "[]");
+let who = store.dd_who || "दादाजी";
 let photos = [], when = [], stream = null, cams = [], camAt = -1, busy = false;
-const keep = () => localStorage.dd_meds = JSON.stringify(meds);
+const keep = () => store.dd_meds = JSON.stringify(meds);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function toast(t){ const el=$("#toast"); el.textContent=t; el.style.display="block"; clearTimeout(toast.t); toast.t=setTimeout(()=>el.style.display="none",3500); }
 
@@ -125,6 +125,7 @@ async function scan(){
   unlock();
   const video = $("#v1"), photo = await takePhoto(video, $("#f1")); if(!photo) return;
   if(await fromSticker(photo)) return;          // a "Scan me" sticker: no AI, no internet needed
+  if(!tryAllowed()) return tryLimit();
   busy = true;
   const btn = $("#scanBtn"); btn.disabled = true; btn.textContent = "🤖 Dekh raha hoon…";
   $("#c1").classList.add("busy"); video.pause();
@@ -151,8 +152,8 @@ async function scan(){
     return;
   }
   if(r.status === "none"){
-    $("#result").innerHTML = `<div class="card result"><span class="chip bad">NOT ADDED</span><h3>${esc(r.guess.name)}</h3><div class="say">${esc(notAdded())}</div>${read}<button class="main" id="addThis" style="width:100%;margin-top:10px">➕ Add this medicine now</button></div>`;
-    $("#addThis").onclick = () => { go("add"); photos=[photo]; drawThumbs(); fill(r.guess); };
+    $("#result").innerHTML = `<div class="card result"><span class="chip bad">NOT ADDED</span><h3>${esc(r.guess.name)}</h3><div class="say">${esc(notAdded())}</div>${read}<button class="main" id="addThis" style="width:100%;margin-top:10px">➕ Add this medicine (Setup)</button></div>`;
+    $("#addThis").onclick = () => { go("setup"); openAdd(); photos=[photo]; drawThumbs(); fill(r.guess); };
     return say(notAdded());
   }
   if(r.status === "unsure"){ $("#result").innerHTML = `<div class="card result"><span class="chip soon">NOT SURE</span><div class="say">${esc(unsure())}</div>${read}</div>`; return say(unsure()); }
@@ -202,11 +203,16 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- screen 2: shelf ----------
 function drawShelf(){
-  $("#count").textContent = meds.length + " medicines";
-  $("#list").innerHTML = meds.map((m)=>`<div class="card">${medCard(m)}<div class="row" style="margin-top:12px"><button data-say="${m.id}">🔊 Sunao</button><button class="danger" data-del="${m.id}">🗑️ Remove</button></div></div>`).join("") || `<div class="card">The shelf is empty. Add a medicine in Dawai Jodo.</div>`;
+  $("#count").textContent = "· " + meds.length + " medicines";
+  // Medicines with a time first: those are the ones Dadaji takes.
+  const order = [...meds].sort((a,b)=>((b.when||[]).length>0) - ((a.when||[]).length>0));
+  $("#list").innerHTML = order.map((m)=>`<div class="setmed">${medCard(m)}<div class="pick">${SLOTS.map((t)=>`<button type="button" data-med="${m.id}" data-t="${t}" class="${(m.when||[]).includes(t)?"sel":""}">${SLOT_HI[t]}</button>`).join("")}<button data-say="${m.id}" title="Hear it">🔊</button><button class="danger" data-del="${m.id}" title="Remove">🗑️</button></div></div>`).join("") || `<p class="small">No medicines yet. Add one below.</p>`;
 }
 $("#list").onclick = (ev) => {
   const b = ev.target.closest("button"); if(!b) return; unlock();
+  if(b.dataset.med){ const m = meds.find((x)=>x.id===b.dataset.med), t = b.dataset.t; m.when = m.when || [];
+    m.when = m.when.includes(t) ? m.when.filter((x)=>x!==t) : SLOTS.filter((x)=>x===t || m.when.includes(x));
+    keep(); b.classList.toggle("sel"); return; }
   if(b.dataset.say) return say(sentence(meds.find((m)=>m.id===b.dataset.say)));
   if(b.dataset.del){ if(b.dataset.sure){ meds = meds.filter((m)=>m.id!==b.dataset.del); keep(); drawShelf(); toast("Removed"); } else { b.dataset.sure=1; b.textContent="Tap again to remove"; } }
 };
@@ -214,7 +220,7 @@ function addStarter(){ const have = new Set(meds.map((m)=>m.id)); cfg.starter.fo
 $("#stickers").onclick = printStickers;
 $("#restore").onclick = () => { addStarter(); drawShelf(); toast("Starter medicines are back"); };
 $("#warm").onclick = () => { unlock(); warm($("#warmMsg")); };
-$("#who").onchange = (e) => { who = localStorage.dd_who = e.target.value; drawShelf(); };
+$("#who").onchange = (e) => { who = store.dd_who = e.target.value; drawShelf(); };
 
 // ---------- screen 3: add ----------
 function drawThumbs(){ $("#thumbs").innerHTML = photos.map((p)=>`<img src="${p}" alt="">`).join(""); $("#shot").textContent = `📸 Take photo (${photos.length} of 4)`; $("#shot").disabled = photos.length>=4; $("#readBtn").disabled = !photos.length || !cfg.ai; }
@@ -226,6 +232,7 @@ $("#aUse").onchange = (e) => $("#aOther").style.display = e.target.value==="Othe
 $("#shot").onclick = async () => { const p = await takePhoto($("#v2"), $("#f2")); if(p && photos.length<4){ photos.push(p); drawThumbs(); } };
 $("#clearBtn").onclick = resetAdd;
 $("#readBtn").onclick = async () => {
+  if(!tryAllowed()) return tryLimit();
   const b=$("#readBtn"); b.disabled=true; b.textContent="🤖 Reading…";
   let r; try{ r = await post("/api/look",{mode:"read", photos: await allSides(photos)}); }catch(e){ r = null; }
   if(!r || (r.status !== "ok" && !r.guess)){ try{ r = await post("/api/read",{photos:photos.map((p)=>p.split(",")[1])}); }catch(e){ r={message:"No internet. Type the details yourself."}; } }
@@ -239,23 +246,71 @@ $("#saveBtn").onclick = () => {
   if(!name) return toast("Type the medicine name");
   const thumb = new Image(); thumb.onload = () => {
     const m = {id:"u"+Date.now(), name, strength:$("#aStrength").value.trim(), use, when:[...when], food:$("#aFood").value, dose:$("#aDose").value, expM:+$("#aM").value||0, expY:+$("#aY").value||0, photo:shrink(thumb,thumb.width,thumb.height,240)};
-    meds.unshift(m); keep(); voiceFor(sentence(m)); resetAdd(); go("scan"); toast("Saved! Now show "+name+" to the camera.");
+    meds.unshift(m); keep(); voiceFor(sentence(m)); resetAdd(); closeAdd(); drawShelf(); toast("Saved "+name+". Add the next one, or go back to Dadaji's screen.");
   }; thumb.src = photos[0];
 };
 
 // ---------- moving between screens ----------
+// Two places only: Dadaji's screen ("scan") and the grandson's Setup page.
+let screen = "scan";
 function go(name){
+  screen = name;
   document.querySelectorAll("section").forEach((s)=>s.classList.toggle("on", s.id===name));
-  document.querySelectorAll("nav button").forEach((b)=>b.classList.toggle("on", b.dataset.go===name));
+  $("#modeBtn").textContent = name === "setup" ? "👴 Dadaji" : "⚙️ Setup";
   if(typeof live !== "undefined" && live) stopLive(); // leaving a screen ends its live call
   stopCam(); window.scrollTo(0,0);
-  if(name==="scan"){ $("#result").innerHTML = IDLE; startCam($("#v1")); }
-  if(name==="add") startCam($("#v2"));
-  if(name==="shelf") drawShelf();
-  if(name==="today") drawToday();
-  if(name==="cost") drawCost();
+  if(name==="scan"){ $("#result").innerHTML = IDLE; startCam($("#v1")); drawToday(); }
+  if(name==="setup"){ closeAdd(); drawShelf(); drawCost(); $("#shareBox").innerHTML = ""; }
 }
-document.querySelector("nav").onclick = (e) => { const b=e.target.closest("button"); if(b){ unlock(); go(b.dataset.go); } };
+function openAdd(){ $("#add").style.display = "block"; $("#openAdd").style.display = "none"; startCam($("#v2")); $("#add").scrollIntoView({behavior:"smooth"}); }
+function closeAdd(){ $("#add").style.display = "none"; $("#openAdd").style.display = "block"; if(screen==="setup") stopCam(); }
+$("#modeBtn").onclick = () => { unlock(); go(screen === "setup" ? "scan" : "setup"); };
+$("#backBtn").onclick = () => { unlock(); go("scan"); };
+$("#openAdd").onclick = openAdd;
+function tryLimit(){ toast("Try mode: " + TRY_AI_LIMIT + " AI scans used on this phone. The Scan-me stickers still work."); }
+
+// ---------- send everything to Dadaji's phone (the list travels inside the QR code) ----------
+const b64url = (str) => { const bytes = new TextEncoder().encode(str); let bin = ""; bytes.forEach((b)=>bin += String.fromCharCode(b)); return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); };
+const unb64url = (b) => { b = b.replace(/-/g,"+").replace(/_/g,"/"); return new TextDecoder().decode(Uint8Array.from(atob(b + "===".slice((b.length+3)%4)), (c)=>c.charCodeAt(0))); };
+function shareUrl(){
+  // A starter medicine is sent as its id only (both phones know the starter list), so the code stays small.
+  const isStarter = (m) => (cfg.starter||[]).some((x)=>x.id===m.id && x.name===m.name && (x.strength||"")===(m.strength||"") && (x.use||"")===(m.use||""));
+  const tail = (m) => [(m.when||[]).map((t)=>t[0]).join(""), m.food||"", m.dose||"", m.expM||0, m.expY||0];
+  const list = meds.map((m)=> isStarter(m) ? [m.id, ...tail(m)] : [m.id, m.name, m.strength||"", m.use||"", ...tail(m)]);
+  return location.origin + "/#set=" + b64url(JSON.stringify({w:who, m:list}));
+}
+function readShare(hash){
+  try{ const d = JSON.parse(unb64url(hash)); const W = {M:"Morning", A:"Afternoon", N:"Night"};
+    return {who:d.w, meds:d.m.map((r)=>{ const base = r.length === 6 ? {...((cfg.starter||[]).find((x)=>x.id===r[0]) || {id:r[0], name:r[0]})} : {id:r[0], name:r[1], strength:r[2], use:r[3]};
+      const t = r.length === 6 ? r.slice(1) : r.slice(4);
+      return {...base, when:[...t[0]].map((c)=>W[c]).filter(Boolean), food:t[1], dose:t[2], expM:t[3], expY:t[4]}; })}; }catch(e){ return null; }
+}
+$("#shareBtn").onclick = async () => {
+  await loadScript(CDN.qr); if(!window.qrcode) return toast("No internet: the code maker could not load.");
+  const q = qrcode(0, "L"); q.addData(shareUrl(), "Byte"); q.make();
+  $("#shareBox").innerHTML = `<div class="qrbox">${q.createSvgTag({cellSize:5, margin:2, scalable:true})}</div><p class="small">${meds.length} medicines for ${esc(who)}. Scan with Dadaji's phone camera, then tap "Yes, put them on this phone".</p>`;
+};
+function checkShare(){
+  const m = location.hash.match(/#set=([\w-]+)/); if(!m) return;
+  const d = readShare(m[1]); history.replaceState(null, "", location.pathname);
+  if(!d) return toast("That code could not be read.");
+  const bar = $("#shareBar"); bar.style.display = "block";
+  bar.innerHTML = `📲 Put <b>${d.meds.length} medicines</b> for <b>${esc(d.who)}</b> on this phone? <button id="shareYes">✔ Yes, put them on this phone</button> <button id="shareNo">No</button>`;
+  $("#shareYes").onclick = () => { const photos = Object.fromEntries(meds.map((x)=>[x.id, x.photo])); meds = d.meds.map((x)=>({...x, photo: photos[x.id]})); keep(); who = store.dd_who = d.who; $("#who").value = who; store.dd_seeded = 1; bar.style.display = "none"; go("scan"); toast("Done! Dawai Dost is ready for " + who + "."); };
+  $("#shareNo").onclick = () => { bar.style.display = "none"; };
+}
+
+window.addEventListener("hashchange", checkShare);
+
+// ---------- the "Try it" QR card for the keynote ----------
+$("#tryCard").onclick = async () => {
+  await loadScript(CDN.qr); if(!window.qrcode) return toast("No internet: the code maker could not load.");
+  const q = qrcode(0, "M"); q.addData(location.origin + "/try", "Byte"); q.make();
+  const w = window.open("", "_blank"); if(!w) return toast("Allow pop-ups to print the card.");
+  const card = `<div class="c"><h1>💊 Dawai Dost</h1><div class="q">${q.createSvgTag({cellSize:6,margin:2,scalable:true})}</div><b>📱 Scan to try it on your phone</b><span>Show any medicine to the camera. It names it in Hindi.</span><small>Try mode: sample medicines, nothing is saved · Pujit Kothari</small></div>`;
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Dawai Dost · Try it card</title><style>body{margin:10mm;font-family:system-ui,sans-serif}.g{display:grid;grid-template-columns:1fr 1fr;gap:10mm}.c{border:2px solid #0f4c4a;border-radius:14px;padding:6mm;text-align:center;display:flex;flex-direction:column;gap:2mm;break-inside:avoid}h1{margin:0;color:#0f4c4a;font-size:22px}.q svg{width:60mm;height:60mm}b{font-size:17px}span{font-size:13px}small{font-size:10px;color:#666}</style><div class="g">${card.repeat(4)}</div><script>onload=()=>setTimeout(()=>print(),300)<\/script>`);
+  w.document.close();
+};
 $("#scanBtn").onclick = scan;
 
 (async function start(){
@@ -266,10 +321,12 @@ $("#scanBtn").onclick = scan;
   try{ cfg = await (await fetch("/api/config")).json(); }catch(e){}
   $("#dot").textContent = cfg.ai ? "AI ready" : "AI off";
   $("#aUse").innerHTML = `<option value="">Choose…</option>` + Object.keys(cfg.uses).map((u)=>`<option>${u}</option>`).join("") + `<option>Other</option>`;
-  if(!localStorage.dd_seeded){ addStarter(); localStorage.dd_seeded = 1; }
-  resetAdd(); go("scan"); loadScript(CDN.read);
+  if(!store.dd_seeded){ addStarter(); store.dd_seeded = 1;
+    if(TRY){ meds.forEach((m)=>{ if(TRY_TIMES[m.id]) m.when = TRY_TIMES[m.id]; }); keep(); } }
+  if(TRY){ $("#tryBar").style.display = "block"; $("#tryFresh").onclick = () => { sessionStorage.clear(); location.reload(); }; }
+  resetAdd(); go("scan"); loadScript(CDN.read); checkShare();
   if(cfg.ai){
     await voiceFor(notAdded()); await voiceFor(unsure());
-    if(matchMedia("(min-width: 900px)").matches) warm(); // a laptop on Wi-Fi: get every voice ready in the background
+    if(!TRY && matchMedia("(min-width: 900px)").matches) warm(); // a laptop on Wi-Fi: get every voice ready in the background
   }
 })();

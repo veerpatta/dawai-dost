@@ -1,7 +1,7 @@
 // DAWAI DOST - screen 4 "Aaj" (today): the timetable, the "Li" ticks, and talking to Dawai Dost.
 // The rules are in talk.js. This file draws the screen and runs the live voice.
-let taken = JSON.parse(localStorage.dd_taken || "{}");
-const keepTaken = () => localStorage.dd_taken = JSON.stringify(taken);
+let taken = JSON.parse(store.dd_taken || "{}");
+const keepTaken = () => store.dd_taken = JSON.stringify(taken);
 
 // ---------- the timetable ----------
 function drawToday(){
@@ -11,7 +11,7 @@ function drawToday(){
     const r = rows.filter((x)=>x.slot===slot); if(!r.length) return "";
     return `<div class="slot ${slot===s?"now":""}"><b>${SLOT_HI[slot]} · ${slot}</b>${r.map((x)=>`<div class="ttrow ${x.at?"done":""} ${x.expired?"exp":""}"><span>${esc(x.m.name)} <span class="small">${esc(x.m.strength||"")}</span>${x.expired?` <span class="chip bad">EXPIRED</span>`:""}</span>${x.expired ? `<span class="small">मत लीजिए</span>` : `<button data-tick="${x.m.id}" data-slot="${slot}">${x.at ? "✔ Li · "+x.at : "Li ✔"}</button>`}</div>`).join("")}</div>`;
   }).join("") : `<p class="small">No medicine has a time yet. Choose times below (or when you add a medicine).</p>`;
-  $("#times").innerHTML = meds.map((m)=>`<div class="ttrow"><span>${esc(m.name)}</span><span class="pick">${SLOTS.map((t)=>`<button type="button" data-med="${m.id}" data-t="${t}" class="${(m.when||[]).includes(t)?"sel":""}">${SLOT_HI[t]}</button>`).join("")}</span></div>`).join("") || `<p class="small">Almaari is empty.</p>`;
+  if($("#times")) $("#times").innerHTML = meds.map((m)=>`<div class="ttrow"><span>${esc(m.name)}</span><span class="pick">${SLOTS.map((t)=>`<button type="button" data-med="${m.id}" data-t="${t}" class="${(m.when||[]).includes(t)?"sel":""}">${SLOT_HI[t]}</button>`).join("")}</span></div>`).join("") || `<p class="small">Almaari is empty.</p>`;
 }
 $("#tt").onclick = (e) => {
   const b = e.target.closest("button[data-tick]"); if(!b) return; unlock();
@@ -19,7 +19,7 @@ $("#tt").onclick = (e) => {
   if(day[id+"|"+slot]){ untick(taken, id, slot); keepTaken(); drawToday(); return toast("Tick removed"); }
   const r = tick(meds, taken, id, slot, who); keepTaken(); drawToday(); say(r.say);
 };
-$("#times").onclick = (e) => {
+if($("#times")) $("#times").onclick = (e) => {
   const b = e.target.closest("button[data-med]"); if(!b) return;
   const m = meds.find((x)=>x.id===b.dataset.med), t = b.dataset.t; m.when = m.when || [];
   m.when = m.when.includes(t) ? m.when.filter((x)=>x!==t) : SLOTS.filter((x)=>x===t || m.when.includes(x));
@@ -70,12 +70,13 @@ async function seeMedicine(a){
 const shelfList = () => meds.map((m)=>({id:m.id, name:m.name}));
 async function api(body){ const r = await fetch("/api/live", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body)}); const d = await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error || ("server " + r.status)); return d; }
 
-const BTN = {talk:"🎙️ Dawai Dost se baat karo", liveCam:"🎥 Live: dawai dikhao, naam suno"};
+const BTN = {talk:"🎙️ Baat karo", liveCam:"🎥 Live dikhao"};
 let liveBtn = "talk";
 async function startLive(camera){
   camera = camera === true;
   if(live) return stopLive();
-  unlock(); liveBtn = camera ? "liveCam" : "talk";
+  unlock();
+  if(!tryAllowed()) return tryLimit(); liveBtn = camera ? "liveCam" : "talk";
   if(camera && !(stream && $("#v1").videoWidth)) return toast("The camera is not on. Allow the camera first.");
   if(camera) $("#result").innerHTML = `<div class="card hint"><b>🎥 Live camera is on</b><br>Hold one medicine at a time in the dashed frame. Dawai Dost will name it.</div>`;
   const btn = $("#" + liveBtn); btn.disabled = true; btn.textContent = "⏳ Jud raha hoon…";
@@ -92,9 +93,9 @@ async function startLive(camera){
     if(camera){ $("#result").innerHTML = `<div class="card"><span class="chip grey">LIVE OFF</span><p>📴 Live camera could not start (${esc(problems.join(" · ").slice(0,140) || "no internet")}). Press the yellow button: it reads one photo, and "Scan me" stickers work with no internet.</p></div>`; return; }
     return liveNote("📴 Live voice could not start (" + (problems.join(" · ").slice(0,160) || "no internet") + "). Use the buttons below: they work without internet."); }
   live.mic = mic; live.screen = camera ? "scan" : "today";
-  btn.disabled = false; btn.textContent = "⏹️ Baat band karo"; btn.classList.add("on");
+  btn.disabled = false; btn.textContent = "⏹️ Band karo"; btn.classList.add("on");
   liveNote(camera ? `🎥 (${live.name}) दवा कैमरे में दिखाइए। आप पूछ भी सकते हैं: "ये कौन सी दवा है?"` : `🎙️ (${live.name}) बोलिए… जैसे: "मैंने BP की गोली ले ली" या "अभी कौन सी दवा लेनी है?"`);
-  live.timer = setTimeout(()=>{ liveNote("⏱️ 3 minutes over. Press the button to talk again."); stopLive(); }, 180000); // keeps the cost small
+  live.timer = setTimeout(()=>{ liveNote(TRY ? "⏱️ 1 minute over (try mode)." : "⏱️ 3 minutes over. Press the button to talk again."); stopLive(); }, TRY ? TRY_LIVE_MS : 180000); // keeps the cost small
 }
 function stopLive(){
   if(live){ clearTimeout(live.timer); try{ live.close(); }catch(e){} if(live.mic) live.mic.getTracks().forEach((t)=>t.stop()); live = null; }
