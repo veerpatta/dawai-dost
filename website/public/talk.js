@@ -121,6 +121,35 @@ function heardYesNo(text){
   return "";
 }
 
+// Voice setup: what did the person just answer? Our own rules read it from the words (the AI may forget to
+// save it). question = what Dawai Dost just asked, answer = what the person said. Returns only what is clear.
+const SLOT_WORDS = {Morning:/सुबह|subah|morning/, Afternoon:/दोपहर|dopahar|afternoon|lunch/, Evening:/शाम|sham|evening/, Night:/रात|raat|night|dinner/};
+function readAnswer(question, answer){
+  const q = String(question || "").toLowerCase(), a = String(answer || "").toLowerCase(), out = {}, yn = heardYesNo(a);
+  const qFood = /पहले या|pehle ya|before or after|खाने से पहले|खाने के बाद/.test(q), qDose = /गोली|goli|कितनी|kitni|tablet|चम्मच/.test(q);
+  const qDays = /रोज़|रोज|roz|daily|किस दिन|kis din/.test(q), qSlots = SLOTS.filter((t)=>SLOT_WORDS[t].test(q));
+  const said = SLOTS.filter((t)=>SLOT_WORDS[t].test(a));
+  if(said.length){ out.times = said; if(yn === "no" && qSlots.length === 1 && !said.includes(qSlots[0])) out.not_times = qSlots; }
+  if(/खाली पेट|khali pet|empty stomach/.test(a)) out.food = "Empty stomach";
+  else if(/सोने से पहले|सोते समय|sone se pehle|bedtime/.test(a)) out.food = "Bedtime";
+  else if(qFood || /खाने|नाश्ते|नाश्ता|khane|khana|nashte|food|meal/.test(a)){
+    if(/पहले|pehle|before/.test(a)) out.food = "Before food"; else if(/बाद|baad|after/.test(a)) out.food = "After food"; }
+  const day = DAY_HI.findIndex((d)=>a.includes(d.replace("वार", ""))), dayEn = DAY_EN.findIndex((d)=>a.includes(d.toLowerCase()));
+  if(day >= 0 || dayEn >= 0) out.days = DAY_EN[day >= 0 ? day : dayEn];
+  else if(/रोज़|रोज|roz|daily|हर दिन|every day/.test(a) && yn !== "no") out.days = "every day";
+  if(/आधी|आधा|aadhi|half/.test(a)) out.dose = "Half tablet";
+  else if(/चम्मच|chammach|spoon/.test(a)) out.dose = "1 spoon";
+  else if(/(दो|2|do)\s*(गोली|गोलियां|goli|tablet)/.test(a)) out.dose = "2 tablets";
+  else if(/(एक|1|ek)\s*(गोली|goli|tablet)/.test(a)) out.dose = "1 tablet";
+  else if(qDose && /डॉक्टर|doctor/.test(a)) out.dose = "As the doctor said";
+  if(yn && !Object.keys(out).length){ // a plain "haan" or "nahin": it answers the question that was asked
+    if(qSlots.length === 1 && !qFood) out[yn === "yes" ? "times" : "not_times"] = qSlots;
+    else if(qDays && !/किस दिन|kis din/.test(q)){ if(yn === "yes") out.days = "every day"; }
+    else if(qDose && /एक|ek|1/.test(q) && yn === "yes") out.dose = "1 tablet";
+  }
+  return out;
+}
+
 function untick(taken, id, slot, now){ const day = taken[dayKey(now)]; if(day) delete day[id + "|" + slot]; }
 
 // Everything the voice AI may know, as plain facts. No dose advice is in here.
@@ -137,4 +166,4 @@ function todayFacts(meds, taken, who, now){
   };
 }
 
-if(typeof module !== "undefined") module.exports = {NOT_ON_LIST, foodAt, whenText, SLOTS, SLOT_HI, DAY_HI, timingFor, heardYesNo, ASK_TAKEN, slotNow, dayKey, expiryState, plan, answerDue, answerLeft, answerExpired, tick, untick, todayFacts};
+if(typeof module !== "undefined") module.exports = {readAnswer, NOT_ON_LIST, foodAt, whenText, SLOTS, SLOT_HI, DAY_HI, timingFor, heardYesNo, ASK_TAKEN, slotNow, dayKey, expiryState, plan, answerDue, answerLeft, answerExpired, tick, untick, todayFacts};

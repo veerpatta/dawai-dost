@@ -167,6 +167,15 @@ function drawDraft(fresh){
     ${all ? `<div class="dok">✔ लिख लिया · saved in the timetable</div>` : ""}</div>`;
 }
 function heardYou(text){ if(!draft) return; heardNow += text; drawDraft(""); }
+// Our own rules read each answer from the words (talk.js readAnswer) and write it on the card at once,
+// so nothing is lost if the voice AI forgets to save it. heard = {q: what Dawai Dost asked, a: what was said}.
+let heard = null;
+async function applyHeard(){
+  if(!heard || !heard.a.trim() || !draft) return;
+  const got = readAnswer(heard.q, heard.a); heard = null;
+  if(!Object.keys(got).length) return;
+  await SETUP_TOOLS.set_schedule({medicine_id:draft.id, ...got, times:(got.times||[]).join(","), not_times:(got.not_times||[]).join(",")});
+}
 const BELL_SLOTS = {morning:"Morning", afternoon:"Afternoon", evening:"Evening", night:"Night"};
 const SETUP_TOOLS = {
   list_medicines: async () => ({medicines: meds.map((m)=>({medicine_id:m.id, name:m.name, strength:m.strength||"", for:m.use||"", in_timetable:(m.when||[]).length > 0, plan: whenText(m) || "not in the timetable", dose:m.dose||""}))}),
@@ -177,7 +186,7 @@ const SETUP_TOOLS = {
     let m = r.status === "match" && meds.find((x)=>x.id === r.id);
     const isNew = !m;
     if(!m){ m = {id:"u"+Date.now(), name, strength, use:"", when:[], food:"", dose:"", days:[], expM:0, expY:0}; meds.unshift(m); keep(); }
-    startDraft(m); refreshAll(); liveNote((isNew ? "➕ " : "✔ ") + m.name + (m.strength ? " " + m.strength : ""));
+    startDraft(m); await applyHeard(); refreshAll(); liveNote((isNew ? "➕ " : "✔ ") + m.name + (m.strength ? " " + m.strength : ""));
     const has = (m.when||[]).length > 0;
     return {ok:true, medicine_id:m.id, name:m.name, strength:m.strength||"", new_medicine:isNew, plan_now: has ? planLine(m) : "not in the timetable yet",
       next: has ? "It already has a plan. Say the plan_now and ask: कुछ बदलना है?" : "Ask the first missing thing (times)."};
@@ -255,7 +264,7 @@ function geminiSession(mic, pass, model, camera, mode){
   return new Promise((ready, fail) => {
     const ws = new WebSocket(GEMINI_WS + encodeURIComponent(pass.token));
     const out = new AudioContext({sampleRate:24000}); let playAt = 0; const playing = new Set();
-    let inCtx = null, node = null, src = null, started = false, newYou = true;
+    let inCtx = null, node = null, src = null, started = false, newYou = true, asked = "", saying = "";
     const g = {name:"Gemini · " + model, ws, close(quiet){ clearInterval(g.frames); geminiBill(g); try{ ws.close(); }catch(e){} try{ node && node.disconnect(); src && src.disconnect(); inCtx && inCtx.close(); out.close(); }catch(e){} }};
     g.cost = {model, job: mode === "setup" ? "live setup" : camera ? "live camera" : "live talk", usage:[], t0:0, outSec:0, frames:0};
     live = g;
@@ -302,12 +311,14 @@ function geminiSession(mic, pass, model, camera, mode){
       }
       if(ev.toolCall){
         const functionResponses = await Promise.all((ev.toolCall.functionCalls || []).map(async (fc)=>({id:fc.id, name:fc.name, response:{result: await runTool(fc.name, fc.args)}})));
-        return send({toolResponse:{functionResponses}});
+        send({toolResponse:{functionResponses}}); if(mode === "setup") await applyHeard(); return;
       }
       const sc = ev.serverContent; if(!sc) return;
       if(sc.interrupted){ playing.forEach((s)=>{ try{ s.stop(); }catch(e){} }); playing.clear(); playAt = 0; }
-      if(sc.inputTranscription && sc.inputTranscription.text){ if(newYou){ heardNow = ""; newYou = false; } liveLog("you", sc.inputTranscription.text); if(mode === "setup") heardYou(sc.inputTranscription.text); }
-      if(sc.turnComplete){ const b = chatBox(), l = b && b.lastElementChild; if(l) l.dataset.who = "-"; newYou = true; }
+      if(sc.inputTranscription && sc.inputTranscription.text){ if(newYou){ heardNow = ""; newYou = false; if(mode === "setup") heard = {q: asked, a: ""}; } liveLog("you", sc.inputTranscription.text);
+        if(mode === "setup"){ heardYou(sc.inputTranscription.text); if(heard) heard.a += sc.inputTranscription.text; } }
+      if(sc.outputTranscription && sc.outputTranscription.text){ if(mode === "setup" && heard) await applyHeard(); saying += sc.outputTranscription.text; }
+      if(sc.turnComplete){ const b = chatBox(), l = b && b.lastElementChild; if(l) l.dataset.who = "-"; newYou = true; if(saying.trim()){ asked = saying.slice(-120); saying = ""; } }
       if(sc.outputTranscription && sc.outputTranscription.text) liveLog("dost", sc.outputTranscription.text);
       for(const part of (sc.modelTurn && sc.modelTurn.parts) || []){
         const d = part.inlineData; if(!d || !d.data) continue;
