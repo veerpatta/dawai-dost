@@ -6,12 +6,28 @@
 <meta name="theme-color" content="#0f4c4a">
 <title>Dawai Dost</title>
 <link rel="icon" href="data:,">
+<script>
+// Weak internet can lose one of our own files, and then the screen would stay empty.
+// So the page opens itself again, up to 3 times. After that it says so and shows a button.
+addEventListener("error", (e) => {
+  const file = e.target.src || e.target.href || "";
+  if(window.lostFile || !file.startsWith(location.origin) || !/\.(js|css)$/.test(file)) return;
+  window.lostFile = true;
+  const tries = Number(sessionStorage.dd_tries || 0);
+  if(tries < 3){ sessionStorage.dd_tries = tries + 1; setTimeout(() => location.reload(), 1000 * (tries + 1)); }
+  else { sessionStorage.dd_tries = 0; if(document.readyState === "loading") addEventListener("DOMContentLoaded", weakNet); else weakNet(); }
+}, true);
+function weakNet(){
+  document.querySelector("#opening").innerHTML = '<b>इंटरनेट कमज़ोर है।</b><br>The internet is weak here.<br><button class="main" style="margin-top:10px" onclick="location.reload()">🔄 फिर से खोलिए · Open again</button>';
+}
+</script>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header><h1>💊 Dawai Dost</h1><span id="dot">…</span><button id="modeBtn" class="hbtn">⚙️ Setup</button></header>
 <div id="shareBar" style="display:none"></div>
 <main>
+<div class="card hint" id="opening"><b>खुल रहा है…</b><br>Opening…</div>
 
 <!-- ============ DADAJI: the only screen Dadaji needs ============ -->
 <section id="scan">

@@ -432,6 +432,7 @@ $("#saveBtn").onclick = () => {
 let screen = "scan";
 function go(name){
   screen = name;
+  $("#opening").style.display = "none"; if(!window.lostFile) sessionStorage.removeItem("dd_tries"); // open, with every file
   document.querySelectorAll("section").forEach((s)=>s.classList.toggle("on", s.id===name));
   $("#modeBtn").textContent = name === "setup" ? "👴 Dadaji" : "⚙️ Setup";
   if(typeof live !== "undefined" && live) stopLive(); // leaving a screen ends its live call
@@ -496,15 +497,37 @@ $("#sampleKeep").onclick = () => { store.dd_sample = "0"; drawSample(); };
 $("#sampleClear").onclick = () => { meds.forEach((m)=>{ m.when = []; m.days = []; m.food = ""; m.dose = ""; }); taken = {}; keepTaken(); keep(); store.dd_sample = "0"; drawSample(); refreshAll(); toast("Empty timetable. Press 🎙️ Bol kar setup karo to add Dadaji's medicines."); };
 $("#scanBtn").onclick = scan;
 
+// The server's settings: the first medicines, what each one is for, and if the AI is ready.
+// Weak internet can lose an answer or make it slow. So ask again after 2, 4 and 8 seconds, and use the first good answer.
+// A copy stays on this phone, so next time the app opens at once.
+function askSettings(){
+  return new Promise((done)=>{
+    let got = false, pause = 2000;
+    (function ask(){
+      if(got) return;
+      if(pause > 16000) return done(null);
+      fetch("/api/config").then((r)=>r.json()).then((c)=>{ if(got || !c.uses) return; got = true; store.dd_cfg = JSON.stringify(c); done(c); }).catch(()=>{});
+      setTimeout(ask, pause); pause *= 2;
+    })();
+  });
+}
+function useSettings(c){
+  cfg = c; $("#dot").textContent = cfg.ai ? "AI ready" : "AI off";
+  const chosen = $("#aUse").value; // keep what the family has already chosen
+  $("#aUse").innerHTML = `<option value="">Choose…</option>` + Object.keys(cfg.uses).map((u)=>`<option>${u}</option>`).join("") + `<option>Other</option>`;
+  $("#aUse").value = chosen;
+}
 (async function start(){
   $("#aM").innerHTML = `<option value="">—</option>` + MONTHS.map((_,i)=>`<option value="${i+1}">${String(i+1).padStart(2,"0")}</option>`).join("");
   const y = new Date().getFullYear(); let years = `<option value="">—</option>`; for(let i=y-3;i<=y+8;i++) years += `<option>${i}</option>`; $("#aY").innerHTML = years;
   $("#who").value = who;
   await openDb();
-  try{ cfg = await (await fetch("/api/config")).json(); }catch(e){}
-  $("#dot").textContent = cfg.ai ? "AI ready" : "AI off";
-  $("#aUse").innerHTML = `<option value="">Choose…</option>` + Object.keys(cfg.uses).map((u)=>`<option>${u}</option>`).join("") + `<option>Other</option>`;
-  if(!store.dd_seeded){ addStarter(); store.dd_seeded = 1;
+  const copy = store.dd_cfg ? JSON.parse(store.dd_cfg) : null, settings = copy || await askSettings();
+  if(!settings) return weakNet(); // a new phone with no internet: say so, never start with an almost empty list
+  useSettings(settings);
+  if(copy) askSettings().then((c)=>{ if(c) useSettings(c); }); // this phone opened at once; now get the newest settings
+  const onlyExtra = store.dd_sample === "1" && meds.length === SAMPLE_EXTRA.length; // an older version could start almost empty
+  if(!store.dd_seeded || onlyExtra){ if(onlyExtra) meds = []; addStarter(); store.dd_seeded = 1;
     meds.push(...SAMPLE_EXTRA.map((m)=>({...m}))); meds.forEach((m)=>{ if(SAMPLE_PLAN[m.id]) Object.assign(m, SAMPLE_PLAN[m.id]); }); keep(); store.dd_sample = 1; store.dd_new = Date.now(); }
   resetAdd(); drawSample(); go("scan"); loadScript(CDN.read); checkShare();
   if(cfg.ai){
