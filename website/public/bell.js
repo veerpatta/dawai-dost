@@ -6,7 +6,7 @@
 
 const BELL_DEFAULT = {Morning:"08:00", Afternoon:"13:30", Evening:"18:00", Night:"21:00"};
 let bellCfg = (()=>{ try{ const b = JSON.parse(store.dd_bell || "null"); if(b && b.t) return {on: b.on !== false, t: {...BELL_DEFAULT, ...b.t}}; }catch(e){} return {on:true, t:{...BELL_DEFAULT}}; })();
-function saveBell(b){ bellCfg = {on: b.on !== false, t: {...BELL_DEFAULT, ...(b.t||{})}}; store.dd_bell = JSON.stringify(bellCfg); }
+function saveBell(b, quiet){ bellCfg = {on: b.on !== false, t: {...BELL_DEFAULT, ...(b.t||{})}}; store.dd_bell = JSON.stringify(bellCfg); if(!quiet && typeof syncSoon === "function") syncSoon(); }
 let rung = JSON.parse(store.dd_rung || "{}");       // {"2027-01-08|Morning": time it rang, or "snooze until" ms}
 const keepRung = () => store.dd_rung = JSON.stringify(rung);
 const toMin = (hhmm) => { const [h, m] = String(hhmm).split(":").map(Number); return h * 60 + m; };

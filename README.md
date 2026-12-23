@@ -41,7 +41,7 @@ The AI only **reads the printed words** on the pack. **Our own code decides ever
 
 - If it is not sure, it says **“not sure”** and asks to show the pack again. It never guesses a medicine.
 - The family adds each medicine, its time and its dose from the doctor's prescription. The app never suggests a dose.
-- Medicines are saved only on this device. Keys are never in the code (they live in a private `my_keys.env` file / Vercel settings).
+- The Streamlit version keeps medicines on that computer. The website keeps them on the phone and, with a private family code, in our own online database, so the same list opens on any phone or laptop. Only a fingerprint of the code is stored, with no phone numbers and no accounts. Keys are never in the code (they live in a private `my_keys.env` file / Vercel settings).
 - The sample timetable is a typical example, not a real person's medicines.
 
 ## Run the Python version yourself
