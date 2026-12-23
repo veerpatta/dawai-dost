@@ -97,6 +97,10 @@ async function seeMedicine(a){
     const parts = showUnknown(g, read); rememberUnknown(g, null);
     return {status:"not_on_list", name:g.name, say:parts.join(" "), next: g.inside.length ? "Say the say sentence word for word. Do not ask if it was taken." : "Say the sentence word for word, then wait for the other side of the pack and call medicine_in_view again with the small print. Ask only once."};
   }
+  if(r.status === "unsure" && r.near){
+    const g = {name:String(a.name||"").slice(0,40), strength:String(a.strength||"").slice(0,30), salt:String(a.salt||"").slice(0,400)};
+    return {status:"unsure", say:showNear(r, g, read, null).join(" "), next:"Say the say sentence word for word. Never tell the person to take it."};
+  }
   $("#result").innerHTML = `<div class="card result"><span class="chip soon">NOT SURE</span><div class="say">${esc(unsure())}</div>${read}</div>`;
   return {status:"unsure", say:unsure()};
 }
@@ -184,7 +188,7 @@ const SETUP_TOOLS = {
     const name = String(a.name||"").trim().slice(0,40), strength = String(a.strength||"").trim().slice(0,30);
     if(!name) return {ok:false, say:"दवा का नाम फिर से बताइए।"};
     let r = {status:"none"}; try{ r = await api({provider:"match", name, strength, shelf:meds.map((m)=>({id:m.id, name:m.name, strength:m.strength||""}))}); }catch(e){} // by name only: no pack in the hand
-    let m = r.status === "match" && meds.find((x)=>x.id === r.id);
+    let m = (r.status === "match" || (r.status === "unsure" && r.near)) && meds.find((x)=>x.id === r.id); // spoken names: one letter may be heard wrong
     const isNew = !m;
     if(!m){ m = {id:"u"+Date.now(), name, strength, use:"", when:[], food:"", dose:"", days:[], expM:0, expY:0}; meds.unshift(m); keep(); }
     startDraft(m); await applyHeard(); refreshAll(); liveNote((isNew ? "➕ " : "✔ ") + m.name + (m.strength ? " " + m.strength : ""));

@@ -532,6 +532,12 @@ def dates_line(guess):
 NOISE_WORDS = r"\b(tablets?|tabs?|capsules?|caps?|syrup|suspension|mg|mcg|ml|ip)\b"
 
 
+def name_letters(text):
+    """Only the letters of a medicine name: "Telma 40 Tablet" -> "telma"."""
+    text = re.sub(NOISE_WORDS, " ", text.lower())
+    return re.sub(r"[^a-z]", "", text)
+
+
 def match_medicine(guess, medicines):
     """
     The AI read a name from a pack. Which medicine on our shelf is it?
@@ -543,9 +549,7 @@ def match_medicine(guess, medicines):
     Rule 3: if zero or more than one medicine fits, or the number is
             missing, we say "not sure" (None). We never guess.
     """
-    def letters(text):
-        text = re.sub(NOISE_WORDS, " ", text.lower())
-        return re.sub(r"[^a-z]", "", text)
+    letters = name_letters
 
     def numbers(text):
         return set(re.findall(r"\d+(?:\.\d+)?", text))
@@ -592,9 +596,18 @@ from inside import inside_of, use_of_inside, check_inside, shared_inside, USE_HI
 def check_medicine(guess, medicines, who):
     """Returns (status, medicine, sentence). The AI only reads. These rules decide."""
     inside = inside_of(guess.get("salt", ""))
-    med = match_medicine(guess, medicines)
+    # ONE letter is different AND another medicine is inside: it is another medicine, not a misread letter
+    # (Okamet is for sugar, Okacet is for allergy).
+    def another(m):
+        on_list = inside_of(m.get("salt", ""))
+        return bool(on_list) and check_inside(inside, on_list) == "wrong"
+    exact = lambda m: name_letters(m["name"]) == name_letters(guess["name"])
+    med = match_medicine(guess, [m for m in medicines if exact(m) or not another(m)])
     if med:
         on_list = inside_of(med.get("salt", ""))
+        if not on_list and not exact(med):                  # one letter is different, and nothing to check it with
+            return "unsure", None, (f"रुकिए {who}। मुझे पक्का नहीं है। लिस्ट में {med['name']} है, "
+                                    f"पर इस पर {guess['name']} लिखा है। पहले घर वालों को दिखाइए।")
         if not on_list:
             return "match", med, ""                         # nothing saved to compare with
         result = check_inside(inside, on_list)
@@ -608,6 +621,8 @@ def check_medicine(guess, medicines, who):
         return "unsure", None, "मुझे पक्का नहीं है। दवा का नाम और नंबर कैमरे के पास लाकर फिर दिखाइए।"
     for other in medicines:                                 # same name, other number: Telma 80, list says Telma 40
         if plain(other["name"]) and plain(other["name"]) == plain(guess["name"]):
+            if another(other):                              # not only the number is different
+                return "wrong_inside", other, f"रुकिए {who}। नाम वही है, पर अंदर की दवा अलग है। इसे मत लीजिए।"
             pack_name = guess["name"] if re.search(r"\d", guess["name"]) else (guess["name"] + " " + guess.get("strength", "")).strip()
             return "other_number", other, (f"रुकिए {who}। नाम वही है, पर नंबर अलग है। लिस्ट में {other['name']} है, "
                                            f"और ये {pack_name} है। इसे मत लीजिए। पहले घर वालों से पूछिए।")
