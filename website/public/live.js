@@ -82,7 +82,7 @@ async function seeMedicine(a){
   let r; try{ r = await api({provider:"match", name:a.name, strength:a.strength, salt:a.salt, shelf:shelfForRules()}); }catch(e){ return {status:"error", say:unsure()}; }
   const read = `<div class="small">🎥 Live camera · the AI read: <b>${esc(a.name)}</b> ${esc(a.strength||"")}${a.salt ? " · inside: " + esc(a.salt) : ""} · our rules checked it</div>`;
   const warn = insideWarning({...r, guessName:a.name}, read);
-  if(warn) return {status:r.status, say:warn.join(" "), next: r.status === "turn" ? "Say the sentence, then wait for the other side of the pack and call medicine_in_view again with the composition." : "Say the warning word for word. Never tell the person to take it."};
+  if(warn) return {status:r.status, say:warn.join(" "), next: r.status === "turn" && !warn.join(" ").includes("पढ़ नहीं पाया") ? "Say the sentence, then wait for the other side of the pack and call medicine_in_view again with the composition." : "Say the warning word for word. Never tell the person to take it."};
   const m = r.status === "match" && meds.find((x)=>x.id === r.id);
   if(m){
     const t = showMed(m, true); $("#result").firstChild.insertAdjacentHTML("beforeend", read);

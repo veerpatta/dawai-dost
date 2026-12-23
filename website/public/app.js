@@ -70,6 +70,9 @@ function unknownTalk(g){
 }
 const shelfForRules = () => meds.map((m)=>({id:m.id, name:m.name, strength:m.strength||"", salt:m.salt||"", listed:(m.when||[]).length > 0}));
 // The medicine INSIDE was checked: three warnings. Returns the sentence parts, or null when it is a plain match.
+// Ask to turn the pack only ONCE. If the small print is still unreadable after that, stop asking: ask the family.
+let lastTurn = {id:"", at:0};
+function turnedOnce(id){ const again = lastTurn.id === id && Date.now() - lastTurn.at < 3 * 60000; if(!again) lastTurn = {id, at:Date.now()}; return again; }
 function insideWarning(r, note){
   const m = meds.find((x)=>x.id === r.id); if(!m) return null;
   const inside = (r.inside||[]).join(" + ");
@@ -77,6 +80,8 @@ function insideWarning(r, note){
       en: `"This has the same medicine inside as your ${m.name} (${(r.shared||[]).join(", ")}). Do not take both. Ask the family first."`}
     : r.status === "wrong_inside" ? {chip:"DIFFERENT MEDICINE INSIDE", parts: [`रुकिए ${who}।`, "नाम वही है, पर अंदर की दवा अलग है।", "इसे मत लीजिए। घर वालों को दिखाइए।"],
       en: `"Same name as your ${m.name}, but a different medicine inside (${inside || "?"} instead of ${(r.list_inside||[]).join(" + ")}). Do not take it."`}
+    : r.status === "turn" && turnedOnce(r.id) ? {chip:"COULD NOT READ INSIDE", parts: [`${who}, नाम मिल रहा है, पर अंदर की दवा पढ़ नहीं पाया।`, "घर वालों से पूछिए।"],
+      en: `"The name matches your ${m.name}, but I could not read the medicine inside. Ask the family."`}
     : r.status === "turn" ? {chip:"TURN THE PACK", soft:true, parts: [`${who}, पैक पलटकर दिखाइए।`, "पीछे छोटे अक्षरों में अंदर की दवा का नाम लिखा होता है, वो पढ़ना है।"],
       en: `"Looks like your ${m.name}. Turn the pack: I must read the medicine name printed in small letters before I can say anything."`}
     : null;
