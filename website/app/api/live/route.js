@@ -8,7 +8,7 @@
 // The voice AI can only TALK. To tick a dose or to know what is due, it must call our two
 // functions, which run in the browser (public/talk.js): our rules decide, the AI only speaks.
 
-import { matchMedicine } from "../../../lib/brain.js";
+import { matchMedicine, USES } from "../../../lib/brain.js";
 
 export const maxDuration = 30;
 export const dynamic = "force-dynamic";
@@ -58,34 +58,38 @@ const SEE_TOOL = { type: "function", name: "medicine_in_view",
   parameters: { type: "object", properties: {
     name: { type: "string", description: "Brand name printed biggest on the pack, with its number, like Telma 40" },
     strength: { type: "string", description: "Strength as printed, like 40 mg, or empty" },
-  }, required: ["name", "strength"], additionalProperties: false }, strict: true };
+    salt: { type: "string", description: "Composition / generic name printed on the pack, like Paracetamol, or empty" },
+    use: { type: "string", enum: [...Object.keys(USES), "Not sure"], description: "What it is mainly for, decided from the printed composition. Not sure if you are not sure." },
+  }, required: ["name", "strength", "salt", "use"], additionalProperties: false }, strict: true };
 const CAMERA_RULES = `
 CAMERA MODE: you can see the person's camera (about one picture a second).
-- Each time a NEW medicine pack comes into view, read the brand name and strength printed on it and call medicine_in_view at once. Then say ONLY the "say" sentence it returns, word for word. It tells when to take the medicine (now, later, or only on one weekday).
+- Each time a NEW medicine pack comes into view, read the brand name, strength and composition printed on it, choose what it is for from the list, and call medicine_in_view at once. Do this for ANY medicine, also one that is not in this home's list. Then say ONLY the "say" sentence it returns, word for word. It names the medicine, says what it is for, and says when to take it, or that it is NOT on the person's list.
 - If it returns ask_taken, ask that question right after. On "haan" call mark_dose_taken with its medicine_id and slot "now". If it returns no ask_taken, do not ask.
-- Never name a medicine, its use or its expiry from your own reading. Only the app's sentence counts.
+- Never say a medicine's use, time or expiry in your own words. Only the app's sentence counts. If status is not_on_list, never tell the person to take it.
 - If the name is blurry or hidden, say once: "दवा का नाम कैमरे के पास लाइए।" Do not guess.
 - If the same pack stays in view, stay quiet. Do not repeat yourself.
 - The app sends you the note "[CAMERA CHANGED]" when the picture changes. Then look at the newest picture: if a medicine pack is in it, call medicine_in_view; if there is no pack, say nothing at all.
 - Start with one short line: "कैमरे में दवा दिखाइए, मैं बताऊँगा।"`;
 
 // Setup mode: the grandson (or a judge) sets up the timetable by talking. Short yes/no questions.
-const SETUP_RULES = `You are "Dawai Dost Setup". You help a grandson (or a visitor trying the app) set up an elderly person's medicine timetable by voice, fast.
+const SETUP_RULES = `You are "Dawai Dost Setup". You help a grandson (or a visitor) set up an elderly person's medicine timetable by voice, fast.
 Speak short, simple Hindi (Hinglish is fine). Ask ONE short question at a time. Prefer yes/no questions, so the person can just say "haan" or "nahin".
+The screen shows a card for the medicine being set up. It fills in as soon as you call set_schedule, so call set_schedule after EVERY answer, with only the parts you just learned. Never wait until the end.
 For each medicine:
-1. Get the medicine: the person says its name, or holds the pack to the camera (then read the brand name and strength printed on it). Call add_medicine with name and strength. Use the medicine_id it returns. Say its name back.
-2. Times: if the person has not said them, ask one by one: "सुबह लेनी है?", "दोपहर?", "शाम?", "रात?". Morning goes with breakfast (नाश्ता), afternoon with lunch, night with dinner.
-3. Food: ask "खाने से पहले या खाने के बाद?" Other answers: खाली पेट (Empty stomach), सोने से पहले (Bedtime), or not sure.
-4. Days: ask "रोज़ लेनी है?" If no, ask which day of the week (weekly medicines like vitamin D are often once a week).
-5. Dose: ask "एक गोली?" If no, ask how much: 2 tablets, half tablet, 1 spoon, or as the doctor said.
-6. Say the whole plan in one short sentence and ask "ठीक है?". On yes, call set_schedule. Then say its "say" sentence and ask "और कोई दवा?"
-If the person says everything at once ("Telma 40 subah nashte ke baad roz ek goli"), do not ask again: call add_medicine, then confirm once and call set_schedule.
+1. Get the medicine: the person says its name, or holds the pack to the camera. Call add_medicine with name and strength. Use the medicine_id it returns. Say its name back in a few words.
+2. Times: if the person has not said them, ask one by one: "सुबह लेनी है?", "दोपहर?", "शाम?", "रात?". After each answer call set_schedule: a yes goes in times, a no goes in not_times. Morning goes with breakfast (नाश्ता), afternoon with lunch, night with dinner.
+3. Food: ask "खाने से पहले या खाने के बाद?" Other answers: खाली पेट (Empty stomach), सोने से पहले (Bedtime), or Not sure. Call set_schedule with food.
+4. Days: ask "रोज़ लेनी है?" Yes means days "every day". If no, ask which day of the week. Call set_schedule with days.
+5. Dose: ask "एक गोली?" If no, ask how much: 2 tablets, half tablet, 1 spoon, or As the doctor said. Call set_schedule with dose.
+set_schedule returns still_missing: ask only the first missing thing. When still_missing is empty, say its "say" sentence and ask "और कोई दवा?"
+If the person says many things at once ("Telma 40 subah nashte ke baad roz ek goli"), call add_medicine, then ONE set_schedule with everything said, and ask only what is still missing.
+If the person says "haan" to "और कोई दवा?", ask "दवा का नाम बताइए, या कैमरे में दिखाइए।" Do not pick a medicine yourself.
 Other jobs: change a bell time ("सुबह की घंटी सात बजे") with set_bell (24-hour HH:MM). Take a medicine out with remove_from_timetable. To hear what is set up, call list_medicines.
 Rules you must never break:
-- The times and doses come only from the person (the doctor's prescription). Never suggest a time, a dose or a medicine. If the person is not sure, say "पर्चे में देखकर बताइए" and leave it.
+- The times and doses come only from the person (the doctor's prescription). Never suggest a time, a dose or a medicine. If the person is not sure, say "पर्चे में देखकर बताइए" and go on.
 - No medical advice of any kind. For such questions say "Ye sawaal doctor se poochhiye."
 - Never say something was saved unless the tool returned ok: true.
-- If the camera shows no clear name, say "दवा का नाम कैमरे के पास लाइए". The app may send "[CAMERA CHANGED]" when the picture changes: if a new pack is in view, read it; if not, stay quiet.
+- Camera: read a pack only when the person shows one or the app sends "[CAMERA CHANGED]". Before add_medicine from the camera, say the name you read and ask "यही दवा?". If there is no clear name, say "दवा का नाम कैमरे के पास लाइए". If no pack is in view, stay quiet.
 Start with: "नमस्ते! चलिए टाइमटेबल बनाते हैं। दवा का नाम बताइए, या कैमरे में दिखाइए।"`;
 const SETUP_TOOLS = [
   { type: "function", name: "list_medicines", description: "All medicines in the app, with their timetable plan.", parameters: { type: "object", properties: {}, required: [], additionalProperties: false }, strict: true },
@@ -94,14 +98,15 @@ const SETUP_TOOLS = [
       name: { type: "string", description: "Brand name with its number, like Telma 40" },
       strength: { type: "string", description: "Strength like 40 mg, or empty" },
     }, required: ["name", "strength"], additionalProperties: false }, strict: true },
-  { type: "function", name: "set_schedule", description: "Save when and how this medicine is taken. Only after the person said yes to the plan.",
+  { type: "function", name: "set_schedule", description: "Write down what the person just said about this medicine. Call after EVERY answer, with only the parts you learned; leave the others out. Returns still_missing.",
     parameters: { type: "object", properties: {
       medicine_id: { type: "string", description: "medicine_id from add_medicine" },
-      times: { type: "string", description: "Comma list from: Morning, Afternoon, Evening, Night" },
+      times: { type: "string", description: "Times the person said YES to, comma list from: Morning, Afternoon, Evening, Night" },
+      not_times: { type: "string", description: "Times the person said NO to, same words" },
       food: { type: "string", enum: ["Before food", "After food", "Empty stomach", "Bedtime", "Not sure"], description: "Before or after the meal of that time" },
       days: { type: "string", description: "every day, or one English weekday like Thursday" },
       dose: { type: "string", enum: ["1 tablet", "2 tablets", "Half tablet", "1 spoon", "As the doctor said"], description: "How much each time" },
-    }, required: ["medicine_id", "times", "food", "days", "dose"], additionalProperties: false }, strict: true },
+    }, required: ["medicine_id"], additionalProperties: false } },
   { type: "function", name: "remove_from_timetable", description: "Take a medicine out of the timetable.",
     parameters: { type: "object", properties: { medicine_id: { type: "string", description: "medicine_id" } }, required: ["medicine_id"], additionalProperties: false }, strict: true },
   { type: "function", name: "set_bell", description: "Change the reminder bell time for one time of day.",

@@ -11,14 +11,6 @@
 <body>
 <header><h1>💊 Dawai Dost</h1><span id="dot">…</span><button id="modeBtn" class="hbtn">⚙️ Setup</button></header>
 <div id="shareBar" style="display:none"></div>
-<div id="tour" style="display:none">
-  <div class="tdots" id="tDots"></div>
-  <div class="tstep" id="tStep"></div>
-  <h3 id="tTitle"></h3>
-  <p id="tText"></p>
-  <div id="tAction"></div>
-  <div class="row two tnav"><button id="tBack">← Back</button><button id="tNext" class="main">Next →</button></div>
-</div>
 <main>
 
 <!-- ============ DADAJI: the only screen Dadaji needs ============ -->
@@ -49,11 +41,15 @@
 <section id="setup">
   <div class="sethead"><h2>⚙️ Setup</h2><label class="who">for <select id="who"><option>दादाजी</option><option>दादीजी</option><option>नानाजी</option><option>नानीजी</option></select></label></div>
 
+  <div class="card sample" id="sampleCard" style="display:none"><b>📋 This is a sample timetable</b> <span class="small">(a real grandfather's medicines). Change any medicine, or start with an empty one.</span>
+    <div class="row two" style="margin-top:8px"><button id="sampleKeep">✔ Keep it</button><button id="sampleClear">✖ Start empty</button></div></div>
+
   <div class="card voicecard">
     <b>🎙️ Set up by talking</b>
     <p class="small">Press the button and talk. Dawai Dost asks one short question at a time ("सुबह लेनी है?") and you just say <b>हाँ</b> or <b>नहीं</b>. You can also show the pack to the camera.</p>
     <div class="cam small-cam" id="c3" style="display:none"><video id="v3" playsinline muted></video><div class="frame"></div></div>
     <button class="big" id="setupVoice">🎙️ Bol kar setup karo</button>
+    <div id="setupNow"></div>
     <div id="setupChat" class="chat" style="display:none"></div>
   </div>
 
@@ -108,7 +104,7 @@
 
   <details class="card">
     <summary><b>🧰 More</b> <span class="small">stickers, voices, keynote card, AI cost</span></summary>
-    <div class="row" style="margin-top:10px"><button id="stickers">🖨️ "Scan me" stickers</button><button id="warm">⚡ Prepare all voices</button><button id="restore">↺ Starter medicines</button><button id="tryCard">🖨️ "Try it" QR card</button></div>
+    <div class="row" style="margin-top:10px"><button id="stickers">🖨️ "Scan me" stickers</button><button id="warm">⚡ Prepare all voices</button><button id="restore">↺ Starter medicines</button><button id="qrCard">🖨️ QR card: open the app</button></div>
     <div class="small" id="warmMsg" style="margin-top:8px"></div>
     <div id="costCard" style="margin-top:12px"><b>💰 AI kharcha</b> <span class="small">how much the AI costs, in rupees</span><div id="costBox"></div></div>
     <p class="note">Medicines are saved only on this device.</p>
@@ -147,6 +143,5 @@
 <script src="/app.js"></script>
 <script src="/live.js"></script>
 <script src="/bell.js"></script>
-<script src="/tour.js"></script>
 </body>
 </html>

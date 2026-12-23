@@ -104,7 +104,7 @@ function timingFor(m, taken, who, now){
   const s = slotNow(now), food = foodAt(m, s) ? ", " + foodAt(m, s) : "";
   const times = (m.when || []).map((t)=>SLOT_HI[t]);
   if(expiryState(m, now) === "bad") return {state:"expired", say:""};
-  if(!times.length) return {state:"no_time", say:"इसका समय टाइमटेबल में नहीं है। घर वालों से पूछिए।"};
+  if(!times.length) return {state:"no_time", say:NOT_ON_LIST};
   if(!todayOk(m, now)) return {state:"not_today", say:`ये दवा सिर्फ ${list(m.days.map((d)=>DAY_HI[d]))} को लेनी है। आज ${DAY_HI[now.getDay()]} है, आज नहीं लेनी।`};
   if(!(m.when || []).includes(s)) return {state:"later", say:`ये दवा ${whenText(m)} लेनी है। अभी नहीं।`};
   const at = ((taken || {})[dayKey(now)] || {})[m.id + "|" + s];
@@ -112,6 +112,7 @@ function timingFor(m, taken, who, now){
   return {state:"due", slot:s, say:`ये ${SLOT_HI[s]} की दवा है, अभी लेनी है${food}।`};
 }
 const ASK_TAKEN = "क्या आपने दवाई ले ली?";
+const NOT_ON_LIST = "ये दवा आपकी दवाओं की लिस्ट में नहीं है। डॉक्टर या घर वालों से पूछे बिना मत लीजिए।";
 // Dadaji's answer, said out loud. "yes", "no", or "" when it is not clear.
 function heardYesNo(text){
   const t = String(text || "").toLowerCase();
@@ -136,4 +137,4 @@ function todayFacts(meds, taken, who, now){
   };
 }
 
-if(typeof module !== "undefined") module.exports = {foodAt, whenText, SLOTS, SLOT_HI, DAY_HI, timingFor, heardYesNo, ASK_TAKEN, slotNow, dayKey, expiryState, plan, answerDue, answerLeft, answerExpired, tick, untick, todayFacts};
+if(typeof module !== "undefined") module.exports = {NOT_ON_LIST, foodAt, whenText, SLOTS, SLOT_HI, DAY_HI, timingFor, heardYesNo, ASK_TAKEN, slotNow, dayKey, expiryState, plan, answerDue, answerLeft, answerExpired, tick, untick, todayFacts};

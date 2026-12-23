@@ -65,7 +65,7 @@ function bellYes(){
   keepTaken(); rung[dayKey() + "|" + slot] = "done"; keepRung(); endRing(); drawToday();
   say(done.length ? `शाबाश ${who}! ${SLOT_HI[slot]} की दवा लिख ली।` : `ठीक है ${who}।`);
   toast(done.length ? "✔ " + done.map((r)=>r.medicine).join(", ") : "OK");
-  if(demo) setTimeout(()=>{ if(TRY) toast("This was the demo bell. In real use it rings by itself at the time set in Setup."); }, 3500);
+  if(demo) setTimeout(()=>toast("This was the test bell. It rings by itself at the times set in Setup."), 3500);
 }
 function bellLater(spoken){
   if(!ringing) return; const {slot} = ringing;
@@ -87,12 +87,13 @@ async function notify(slot, rows){
 }
 
 // Every 20 seconds: has a bell time come, with medicines not yet taken? Ring once (or after a snooze).
-// Not in try mode: there the judge presses "Ring the bell".
+// A phone opened for the first time today does not ring at once for a time that had already passed.
 function checkBell(){
-  if(!bellCfg.on || TRY || ringing || !$("#bell")) return;
+  if(!bellCfg.on || ringing || !$("#bell")) return;
   const now = new Date(), mins = now.getHours() * 60 + now.getMinutes(), rows = plan(meds, taken);
   for(const s of SLOTS){
     const at = toMin(bellCfg.t[s]); if(mins < at || mins > at + 180) continue;  // ring for up to 3 hours after the time
+    const born = new Date(+store.dd_new || 0); if(dayKey(born) === dayKey() && born.getHours() * 60 + born.getMinutes() > at) continue;
     const k = dayKey() + "|" + s, r = rung[k];
     if(r === "done" || (typeof r === "number" && Date.now() < r) || r === "rang") continue;
     const left = rows.filter((x)=>x.slot === s && !x.at && !x.expired); if(!left.length) continue;
@@ -113,7 +114,6 @@ function demoRing(){
   if(!left.length) return toast("All medicines are ticked for today. Press ↺ Start fresh to try again.");
   ring(slot, left, true);
 }
-if($("#tryRing")) $("#tryRing").onclick = demoRing;
 
 // ---------- Setup: bell times, test, calendar ----------
 function drawBells(){
