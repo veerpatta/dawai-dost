@@ -608,8 +608,9 @@ def check_medicine(guess, medicines, who):
         return "unsure", None, "मुझे पक्का नहीं है। दवा का नाम और नंबर कैमरे के पास लाकर फिर दिखाइए।"
     for other in medicines:                                 # same name, other number: Telma 80, list says Telma 40
         if plain(other["name"]) and plain(other["name"]) == plain(guess["name"]):
+            pack_name = guess["name"] if re.search(r"\d", guess["name"]) else (guess["name"] + " " + guess.get("strength", "")).strip()
             return "other_number", other, (f"रुकिए {who}। नाम वही है, पर नंबर अलग है। लिस्ट में {other['name']} है, "
-                                           f"और ये {guess['name'] if re.search(r'\d', guess['name']) else guess['name'] + ' ' + guess.get('strength', '')} है। इसे मत लीजिए। पहले घर वालों से पूछिए।")
+                                           f"और ये {pack_name} है। इसे मत लीजिए। पहले घर वालों से पूछिए।")
     for other in medicines:                                 # another name, same medicine inside?
         if shared_inside(inside, inside_of(other.get("salt", ""))):
             return "same_inside", other, (f"रुकिए {who}। इसमें वही दवा है जो आपकी {other['name']} में है। "

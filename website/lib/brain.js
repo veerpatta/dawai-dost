@@ -16,7 +16,7 @@ export const USES = {
   "Vitamin / strength": "ताकत और विटामिन",
   "Allergy / cold": "एलर्जी और जुकाम",
   "Infection (antibiotic)": "इन्फेक्शन",
-  "Vomiting": "उल्टी और जी मिचलाना",
+  "Vomiting": "उल्टी और जी मिचलाने",
   "Itching": "खुजली",
   "Breathing": "सांस",
   "Sleep / worry": "नींद और घबराहट",
