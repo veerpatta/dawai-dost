@@ -345,7 +345,7 @@ function drawShelf(){
   const mine = meds.filter((m)=>(m.when||[]).length);
   $("#count").textContent = mine.length + " in the timetable";
   $("#list").innerHTML = mine.map((m)=>{ const e = expiry(m);
-    return `<button class="medrow" data-edit="${m.id}"><span class="dotc" style="background:${TINT[m.use] || "#0f4c4a"}"></span><span class="mr"><b>${esc(m.name)}</b> <span class="small">${esc(m.strength||"")}</span><br><span class="plan">${esc(planLine(m))}</span>${e.state==="bad"?` <span class="chip bad">EXPIRED</span>`:""}</span><span class="edit">✏️</span></button>`; }).join("")
+    return `<button class="medrow" data-edit="${m.id}"><span class="dotc" style="background:${TINT[m.use] || "#0f4c4a"}"></span><span class="mr"><b>${esc(m.name)}</b> <span class="small">${esc(m.strength||"")}</span><br><span class="plan">${esc(planLine(m))}</span>${e.state==="bad"?` <span class="chip bad">EXPIRED</span>`:""}${m.salt ? "" : `<br><span class="small warnline">🔍 Inside not saved: scan this pack once</span>`}</span><span class="edit">✏️</span></button>`; }).join("")
     || `<p class="small">No medicine in the timetable yet. Press <b>🎙️ Bol kar setup karo</b>, or add one below.</p>`;
   drawPick();
 }

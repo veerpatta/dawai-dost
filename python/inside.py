@@ -22,7 +22,7 @@ USE_HINDI = {
     "Cholesterol": "कोलेस्ट्रॉल",
     "Thyroid": "थायराइड",
     "Gas / acidity": "गैस और एसिडिटी",
-    "Vomiting": "उल्टी और जी मिचलाना",
+    "Vomiting": "उल्टी और जी मिचलाने",
     "Stomach cramps": "पेट की मरोड़",
     "Stomach worms": "पेट के कीड़ों",
     "Loose motions": "दस्त",
