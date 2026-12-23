@@ -55,8 +55,8 @@ function enTalk(m, tm){
   const st = tm && tm.state, s = slotNow();
   const plans = (m.when||[]).map((t)=>[SLOT_EN[t], foodEn(m, t)].filter(Boolean).join(" ")).join(" and ");
   const days = (m.days||[]).length ? "only on " + m.days.map((d)=>DAY_EN[d]).join(", ") : "";
-  const tail = st === "due" ? ` Take it now, ${foodEn(m, s) || "as the doctor said"}."` : st === "later" ? ` Not now: take it ${days ? days + ", " : ""}${plans}."`
-    : st === "not_today" ? ` Take it ${days}. Today is ${DAY_EN[new Date().getDay()]}, so not today."` : st === "done" ? ` You already took it today. Do not take it again."`
+  const tail = st === "due" && tm.check_expiry ? ` It is the ${SLOT_EN[s]} medicine${foodEn(m, s) ? ", " + foodEn(m, s) : ""}. No expiry date is saved: check the date on the pack first."` : st === "due" ? ` Take it now, ${foodEn(m, s) || "as the doctor said"}."` : st === "later" ? ` Not now: take it ${days ? days + ", " : ""}${plans}."`
+    : st === "not_today" ? ` Take it ${days}. Today is ${DAY_EN[new Date(Date.now() - (new Date().getHours() < 5 ? 864e5 : 0)).getDay()]}, so not today."` : st === "done" ? ` You already took it today. Do not take it again."`
     : st === "expired" ? ` It has EXPIRED. Do not take it."` : st === "no_time" ? ` It is NOT on your list. Do not take it without asking the doctor or family."` : `"`;
   return head + tail;
 }
@@ -271,7 +271,7 @@ async function printStickers(){
   if(!meds.length) return toast("Almaari is empty.");
   const cells = meds.map((m)=>{ const q = qrcode(0,"L"); q.addData(stickerUrl(m),"Byte"); q.make();
     const e = expiry(m);
-    return `<div class="s"><div class="q">${q.createSvgTag({cellSize:4,margin:2,scalable:true})}</div><b>${esc(m.name)}</b><span>${esc(m.strength||"")}${e.state==="bad"?" · EXPIRED":""}</span><i>📱 Scan me with any phone camera</i><small>Dawai Dost · Pujit Kothari</small></div>`; }).join("");
+    return `<div class="s"><div class="q">${q.createSvgTag({cellSize:4,margin:2,scalable:true})}</div><b>${esc(m.name)}</b><span>${esc(m.strength||"")}${e.state==="bad"?" · EXPIRED":""}</span><i>📱 Scan me with any phone camera</i><small>Dawai Dost</small></div>`; }).join("");
   const w = window.open("", "_blank"); if(!w) return toast("Allow pop-ups to print stickers.");
   w.document.write(`<!doctype html><meta charset="utf-8"><title>Dawai Dost · Scan me stickers</title><style>body{margin:8mm;font-family:system-ui,sans-serif}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}.s{border:1.5px dashed #888;border-radius:10px;padding:4mm;text-align:center;break-inside:avoid;display:flex;flex-direction:column;gap:1mm}.q svg{width:45mm;height:45mm}b{font-size:16px}span,i{font-size:12px}small{font-size:10px;color:#666}</style><div class="g">${cells}</div><script>onload=()=>setTimeout(()=>print(),300)<\/script>`);
   w.document.close();
@@ -442,7 +442,7 @@ $("#qrCard").onclick = async () => {
   await loadScript(CDN.qr); if(!window.qrcode) return toast("No internet: the code maker could not load.");
   const q = qrcode(0, "M"); q.addData(location.origin + "/", "Byte"); q.make();
   const w = window.open("", "_blank"); if(!w) return toast("Allow pop-ups to print the card.");
-  const card = `<div class="c"><h1>💊 Dawai Dost</h1><div class="q">${q.createSvgTag({cellSize:6,margin:2,scalable:true})}</div><b>📱 Scan to open it on your phone</b><span>Show any medicine to the camera. It names it in Hindi and says when to take it.</span><small>Pujit Kothari</small></div>`;
+  const card = `<div class="c"><h1>💊 Dawai Dost</h1><div class="q">${q.createSvgTag({cellSize:6,margin:2,scalable:true})}</div><b>📱 Scan to open it on your phone</b><span>Show any medicine to the camera. It names it in Hindi and says when to take it.</span><small>Shri Veer Patta Sr Sec School, Amet</small></div>`;
   w.document.write(`<!doctype html><meta charset="utf-8"><title>Dawai Dost · QR card</title><style>body{margin:10mm;font-family:system-ui,sans-serif}.g{display:grid;grid-template-columns:1fr 1fr;gap:10mm}.c{border:2px solid #0f4c4a;border-radius:14px;padding:6mm;text-align:center;display:flex;flex-direction:column;gap:2mm;break-inside:avoid}h1{margin:0;color:#0f4c4a;font-size:22px}.q svg{width:60mm;height:60mm}b{font-size:17px}span{font-size:13px}small{font-size:10px;color:#666}</style><div class="g">${card.repeat(4)}</div><script>onload=()=>setTimeout(()=>print(),300)<\/script>`);
   w.document.close();
 };

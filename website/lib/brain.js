@@ -251,7 +251,6 @@ export async function ping(reader) {
 const NOISE = /\b(tablets?|tabs?|capsules?|caps?|syrup|suspension|mg|mcg|ml|ip)\b/g;
 const letters = (s) => String(s).toLowerCase().replace(NOISE, " ").replace(/[^a-z]/g, "");
 const numbers = (s) => new Set(String(s).match(/\d+(\.\d+)?/g) || []);
-const overlap = (a, b) => [...a].some((x) => b.has(x));
 const within = (a, b) => [...a].every((x) => b.has(x));
 
 function lettersAlike(a, b) {
@@ -276,7 +275,11 @@ export function matchMedicine(guess, shelf) {
     const medAll = numbers(med.name + " " + (med.strength || ""));
     if (needed.size && !aiAll.size) { needsNumber = true; continue; }
     if (!within(needed, aiAll) || !within(aiNameNumbers, medAll)) continue;
-    if (aiAll.size && medAll.size && !overlap(aiAll, medAll)) continue;
+    // Rule 4: every strength number must be the same (Telma H 80+12.5 is not 40+12.5).
+    // A number we could not check makes it "unsure", never a match.
+    if (aiAll.size && !medAll.size) { needsNumber = true; continue; }
+    if (!within(aiAll, medAll)) continue;
+    if (!within(medAll, aiAll)) { needsNumber = true; continue; }
     fits.push(med);
   }
   if (fits.length === 1) return { status: "match", id: fits[0].id };

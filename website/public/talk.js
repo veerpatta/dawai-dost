@@ -23,12 +23,14 @@ function whenText(m){
   return (daily(m) ? "" : "हर " + list(m.days.map((d)=>DAY_HI[d])) + ", ") + list(times);
 }
 
-// Morning until 1 pm, afternoon until 5 pm, evening until 8 pm, then night.
-function slotNow(now){ const h = (now || new Date()).getHours(); return h < 13 ? "Morning" : h < 17 ? "Afternoon" : h < 20 ? "Evening" : "Night"; }
+// Morning 5 am to 1 pm, afternoon until 5 pm, evening until 8 pm, then night until 5 am.
+// Before 5 am it is still last night: same day, same night dose (so 12:10 am is not "morning").
+function slotNow(now){ const h = (now || new Date()).getHours(); return h < 5 ? "Night" : h < 13 ? "Morning" : h < 17 ? "Afternoon" : h < 20 ? "Evening" : "Night"; }
+const doseDay = (now) => { const d = new Date(now || new Date()); if(d.getHours() < 5) d.setDate(d.getDate() - 1); return d; };
 // m.days = [4] means "only on Thursday" (0 = Sunday). No days = every day.
 const daily = (m) => !(m.days && m.days.length);
-const todayOk = (m, now) => daily(m) || m.days.includes((now || new Date()).getDay());
-function dayKey(now){ const d = now || new Date(); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
+const todayOk = (m, now) => daily(m) || m.days.includes(doseDay(now).getDay());
+function dayKey(now){ const d = doseDay(now); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
 function clock(d){ return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0"); }
 
 // Medicines print only month and year: good till the last day of that month.
@@ -105,10 +107,11 @@ function timingFor(m, taken, who, now){
   const times = (m.when || []).map((t)=>SLOT_HI[t]);
   if(expiryState(m, now) === "bad") return {state:"expired", say:""};
   if(!times.length) return {state:"no_time", say:NOT_ON_LIST};
-  if(!todayOk(m, now)) return {state:"not_today", say:`ये दवा सिर्फ ${list(m.days.map((d)=>DAY_HI[d]))} को लेनी है। आज ${DAY_HI[now.getDay()]} है, आज नहीं लेनी।`};
+  if(!todayOk(m, now)) return {state:"not_today", say:`ये दवा सिर्फ ${list(m.days.map((d)=>DAY_HI[d]))} को लेनी है। आज ${DAY_HI[doseDay(now).getDay()]} है, आज नहीं लेनी।`};
   if(!(m.when || []).includes(s)) return {state:"later", say:`ये दवा ${whenText(m)} लेनी है। अभी नहीं।`};
   const at = ((taken || {})[dayKey(now)] || {})[m.id + "|" + s];
   if(at) return {state:"done", slot:s, at, say:`आप ये दवा आज ${SLOT_HI[s]} ${at} बजे ले चुके हैं। दोबारा मत लीजिए।`};
+  if(expiryState(m, now) === "none") return {state:"due", slot:s, check_expiry:true, say:`ये ${SLOT_HI[s]} की दवा है${food}। एक्सपायरी तारीख लिखी नहीं है, पहले पैक पर एक्सपायरी देख लीजिए, फिर लीजिए।`};
   return {state:"due", slot:s, say:`ये ${SLOT_HI[s]} की दवा है, अभी लेनी है${food}।`};
 }
 const ASK_TAKEN = "क्या आपने दवाई ले ली?";
