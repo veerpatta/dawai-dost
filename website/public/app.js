@@ -454,14 +454,14 @@ function shareUrl(){
   // A starter medicine is sent as its id only (both phones know the starter list), so the code stays small.
   const isStarter = (m) => (cfg.starter||[]).concat(SAMPLE_EXTRA).some((x)=>x.id===m.id && x.name===m.name && (x.strength||"")===(m.strength||"") && (x.use||"")===(m.use||""));
   const tail = (m) => [(m.when||[]).map((t)=>t[0]).join(""), m.food||"", m.dose||"", m.expM||0, m.expY||0, (m.days||[]).join("")];
-  const list = meds.map((m)=> isStarter(m) ? [m.id, ...tail(m)] : [m.id, m.name, m.strength||"", m.use||"", ...tail(m)]);
+  const list = meds.map((m)=> isStarter(m) ? [m.id, ...tail(m)] : [m.id, m.name, m.strength||"", m.use||"", ...tail(m), ...(m.salt ? [String(m.salt).slice(0,120)] : [])]);
   return location.origin + "/#set=" + b64url(JSON.stringify({w:who, m:list, b:SLOTS.map((t)=>bellCfg.t[t]).join(","), o:bellCfg.on ? 1 : 0}));
 }
 function readShare(hash){
   // A starter row is [id, ...6 tail values] (7 long; 6 in older codes); a full row has name, strength, use too.
   try{ const d = JSON.parse(unb64url(hash)); const W = {M:"Morning", A:"Afternoon", E:"Evening", N:"Night"};
     return {who:d.w, bell: d.b ? {on: d.o !== 0, t: Object.fromEntries(SLOTS.map((t,i)=>[t, d.b.split(",")[i] || BELL_DEFAULT[t]]))} : null, meds:d.m.map((r)=>{ const starter = r.length <= 7;
-      const base = starter ? {...((cfg.starter||[]).concat(SAMPLE_EXTRA).find((x)=>x.id===r[0]) || {id:r[0], name:r[0]})} : {id:r[0], name:r[1], strength:r[2], use:r[3]};
+      const base = starter ? {...((cfg.starter||[]).concat(SAMPLE_EXTRA).find((x)=>x.id===r[0]) || {id:r[0], name:r[0]})} : {id:r[0], name:r[1], strength:r[2], use:r[3], ...(r[10] ? {salt:r[10]} : {})};
       const t = starter ? r.slice(1) : r.slice(4);
       return {...base, when:[...t[0]].map((c)=>W[c]).filter(Boolean), food:t[1], dose:t[2], expM:t[3], expY:t[4], days:[...String(t[5]||"")].map(Number)}; })}; }catch(e){ return null; }
 }
@@ -469,6 +469,27 @@ $("#shareBtn").onclick = async () => {
   await loadScript(CDN.qr); if(!window.qrcode) return toast("No internet: the code maker could not load.");
   const q = qrcode(0, "L"); q.addData(shareUrl(), "Byte"); q.make();
   $("#shareBox").innerHTML = `<div class="qrbox">${q.createSvgTag({cellSize:5, margin:2, scalable:true})}</div><p class="small">${meds.length} medicines for ${esc(who)}. Scan with Dadaji's phone camera, then tap "Yes, put them on this phone".</p>`;
+};
+// Save the whole timetable to a file on this phone, and open it on another device (the finale laptop).
+// The file stays with the family: it is never sent to our server.
+const FILE_KEYS = ["id","name","strength","salt","use","when","days","food","dose","expM","expY","insideAt"];
+$("#fileSave").onclick = () => {
+  const data = {app:"dawai-dost", v:1, saved:new Date().toISOString(), who, bell:bellCfg,
+    meds: meds.map((m)=>Object.fromEntries(FILE_KEYS.filter((k)=>m[k] !== undefined && m[k] !== "").map((k)=>[k, m[k]])))};
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type:"application/json"}));
+  a.download = "dawai-dost-" + new Date().toISOString().slice(0,10) + ".json"; document.body.appendChild(a); a.click(); a.remove();
+  toast(`Saved ${meds.length} medicines to a file (in Downloads).`);
+};
+$("#fileOpen").onclick = () => $("#fileIn").click();
+$("#fileIn").onchange = async (ev) => {
+  const f = ev.target.files[0]; ev.target.value = ""; if(!f) return;
+  let d = null; try{ d = JSON.parse(await f.text()); }catch(e){}
+  if(!d || d.app !== "dawai-dost" || !Array.isArray(d.meds)) return toast("That is not a Dawai Dost file.");
+  const keepPhotos = Object.fromEntries(meds.map((x)=>[x.id, x.photo]));
+  meds = d.meds.filter((m)=>m && m.id && m.name).map((m)=>({...Object.fromEntries(FILE_KEYS.filter((k)=>m[k] !== undefined).map((k)=>[k, m[k]])), photo: keepPhotos[m.id]}));
+  keep(); if(d.bell) saveBell(d.bell); if(d.who){ who = store.dd_who = d.who; $("#who").value = who; }
+  store.dd_seeded = 1; store.dd_sample = "0"; drawSample(); refreshAll(); drawSetTT(); drawBells();
+  toast(`Opened ${meds.length} medicines for ${who}.`);
 };
 function checkShare(){
   const m = location.hash.match(/#set=([\w-]+)/); if(!m) return;
