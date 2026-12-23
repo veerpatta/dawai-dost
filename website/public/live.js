@@ -15,7 +15,7 @@ function ttHtml(forSetup){
       const food = foodAt(x.m, slot) ? `<span class="small"> · ${foodAt(x.m, slot)}</span>` : "", week = (x.m.days||[]).length ? ` <span class="chip grey">${DAY_HI[x.m.days[0]]}</span>` : "";
       const state = x.expired ? `<span class="small">⛔ मत लीजिए</span>` : x.at ? `<span class="tk done">✔ ले ली · ${x.at}</span>` : `<span class="tk">${slot===s ? "⏳ अभी लेनी है" : past ? "⏳ बाकी" : "बाद में"}</span>`;
       const fix = forSetup && !x.expired ? `<button data-fix="${x.m.id}" data-slot="${slot}">${x.at ? "Remove tick" : "Tick"}</button>` : state;
-      return `<div class="ttrow ${x.at?"done":""} ${x.expired?"exp":""}" ${forSetup ? "" : `data-id="${x.m.id}" data-slot="${slot}"`}><span>${esc(x.m.name)} <span class="small">${esc(x.m.strength||"")}</span>${food}${week}${x.expired?` <span class="chip bad">EXPIRED</span>`:""}</span>${fix}</div>`; }).join("")}</div>`;
+      return `<div class="ttrow ${x.at?"done":""} ${x.expired?"exp":""}" ${forSetup ? "" : `data-id="${x.m.id}" data-slot="${slot}"`}><span>${esc(x.m.name)} <span class="small">${esc(x.m.strength||"")}</span>${food}${week}${x.expired?` <span class="chip bad">EXPIRED</span>`:""}${store.dd_sample === "1" ? ` <span class="chip">नमूना · sample</span>` : ""}</span>${fix}</div>`; }).join("")}</div>`;
   }).join("");
 }
 function drawToday(){
@@ -27,7 +27,7 @@ function drawToday(){
   const later = rows.filter((r)=>!r.at && !r.expired && SLOTS.indexOf(r.slot) > SLOTS.indexOf(s));
   const nb = typeof nextBell === "function" ? nextBell() : "";
   $("#now").className = "card nowcard " + (left.length ? "due" : here.length ? "done" : "");
-  $("#now").innerHTML = `<div class="hello">🙏 नमस्ते ${esc(who)} · ${SLOT_HI[s]} ${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}</div>`
+  $("#now").innerHTML = (store.dd_sample === "1" ? `<div class="small"><b>📋 नमूना टाइमटेबल · Sample timetable</b> (Setup → Keep it / Start empty)</div>` : "") + `<div class="hello">🙏 नमस्ते ${esc(who)} · ${SLOT_HI[s]} ${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}</div>`
     + (left.length ? `<div class="big1">⏳ अभी ${left.length} दवा लेनी है</div><div class="small">${esc(left.map((r)=>r.m.name).join(", "))}</div>`
       : here.length ? `<div class="big1">✔ ${SLOT_HI[s]} की सब दवा ले ली</div>` : `<div class="big1">अभी कोई दवा नहीं</div>`)
     + `<div class="small">${later.length ? "बाद में: " + later.length + " दवा" : ""}${nb ? " · 🔔 " + nb : ""}</div>`;
