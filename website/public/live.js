@@ -153,11 +153,11 @@ function drawDraft(fresh){
   const box = $("#setupNow"); if(!box) return;
   const m = draft && meds.find((x)=>x.id === draft.id); if(!m){ box.innerHTML = ""; return; }
   const pill = (cls, txt, part) => `<span class="pill ${cls}${fresh === part ? " fresh" : ""}">${txt}</span>`;
-  const times = SLOTS.map((t)=> (m.when||[]).includes(t) ? pill("yes", "✔ " + SLOT_HI[t], "times") : draft.no.includes(t) ? pill("no", "✖ " + SLOT_HI[t], "times") : pill("", SLOT_HI[t] + " ?", "")).join("");
+  const all = (m.when||[]).length && draft.food && draft.days && draft.dose; // finished: a time not asked is simply "no"
+  const times = SLOTS.map((t)=> (m.when||[]).includes(t) ? pill("yes", "✔ " + SLOT_HI[t], "times") : draft.no.includes(t) || all ? pill("no", "✖ " + SLOT_HI[t], "times") : pill("", SLOT_HI[t] + " ?", "")).join("");
   const food = draft.food ? pill("val", FOOD_BTN[m.food || ""], "food") : pill("", "खाने से पहले / बाद ?", "");
   const days = draft.days ? pill("val", (m.days||[]).length ? "सिर्फ " + DAY_HI[m.days[0]] : "रोज़", "days") : pill("", "रोज़ ?", "");
   const dose = draft.dose ? pill("val", DOSE_BTN[m.dose || ""], "dose") : pill("", "कितनी ?", "");
-  const all = (m.when||[]).length && draft.food && draft.days && draft.dose;
   box.innerHTML = `<div class="draft ${all ? "done" : ""}"><div class="dname">💊 ${esc(m.name)} <span class="small">${esc(m.strength||"")}</span></div>
     <div class="drow"><span class="dlab">कब · when</span>${times}</div>
     <div class="drow"><span class="dlab">खाना · food</span>${food}</div>
