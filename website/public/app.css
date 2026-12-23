@@ -183,3 +183,6 @@ details.card summary{cursor:pointer}
 .result .unk{background:#fff6e5;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:15px}
 @media (max-width:440px){ .bells{ grid-template-columns:1fr; } .bells input{ min-width:0; max-width:100%; } }
 .costTop{grid-template-columns:repeat(3,minmax(0,1fr))} .costTop .card{min-width:0;overflow-wrap:anywhere} #setup .card{min-width:0}
+.cam .camnote{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px;text-align:center;color:#fff;background:#0b2b2af2;z-index:2}
+.cam .camnote p{margin:0;font-size:16px;line-height:1.4;max-width:34em}
+.cam .camnote button{background:var(--gold);color:#1a1a1a;font-weight:700;padding:10px 18px;border-radius:12px}

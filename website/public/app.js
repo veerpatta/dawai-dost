@@ -168,17 +168,40 @@ async function warm(label){
 
 // ---------- camera ----------
 function stopCam(){ if(stream){ stream.getTracks().forEach((t)=>t.stop()); stream=null; } }
+// Why the camera did not start, in words the family can act on (laptops: blocked in the browser, or busy in another app).
+function camTrouble(e){
+  const n = e && e.name;
+  if(!window.isSecureContext || !navigator.mediaDevices) return "This browser cannot use the camera here. Open the app in Chrome or Edge.";
+  if(n === "NotAllowedError" || n === "SecurityError") return "The camera is blocked for this website. Click the 🔒 lock (or camera icon) next to the web address → Camera → Allow, then press Try again.";
+  if(n === "NotReadableError" || n === "AbortError" || n === "TrackStartError") return "The camera is busy. Close other apps or tabs that use it (Zoom, Meet, Teams, Camera app), then press Try again.";
+  if(n === "NotFoundError" || n === "OverconstrainedError" || n === "DevicesNotFoundError") return "No camera was found. Plug in a webcam (or turn on the laptop's camera switch), then press Try again.";
+  return "The camera did not start. Press Try again.";
+}
+function camNote(video, text){
+  const box = video.parentElement; let n = box.querySelector(".camnote");
+  if(!text){ if(n) n.remove(); return; }
+  if(!n){ n = document.createElement("div"); n.className = "camnote"; box.appendChild(n); }
+  n.innerHTML = `<p>📷 ${text}</p><button type="button">🔄 Try again</button>`;
+  n.querySelector("button").onclick = () => startCam(video);
+}
+async function openCamera(which){
+  try{ return await navigator.mediaDevices.getUserMedia({video:{...which, width:{ideal:1280}}, audio:false}); }
+  catch(e){ if(e.name === "NotAllowedError" || e.name === "SecurityError") throw e; // a laptop may refuse the asked camera: take any camera
+    return await navigator.mediaDevices.getUserMedia({video:true, audio:false}); }
+}
 async function startCam(video){
   stopCam();
   const which = camAt >= 0 && cams[camAt] ? {deviceId:{exact:cams[camAt].deviceId}} : {facingMode:"environment"};
+  video.parentElement.style.display = "";
   try{
-    stream = await navigator.mediaDevices.getUserMedia({video:{...which, width:{ideal:1280}}, audio:false});
-    video.srcObject = stream; await video.play();
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("none");
+    stream = await openCamera(which);
+    video.srcObject = stream; await video.play(); camNote(video, "");
     if(!cams.length) cams = (await navigator.mediaDevices.enumerateDevices()).filter((d)=>d.kind==="videoinput");
     if(camAt < 0){ const now = stream.getVideoTracks()[0].getSettings().deviceId; camAt = Math.max(0, cams.findIndex((d)=>d.deviceId===now)); }
     document.querySelectorAll(".flip").forEach((b)=>b.style.display = cams.length > 1 ? "block" : "none");
     return true;
-  }catch(e){ video.parentElement.style.display="none"; return false; }
+  }catch(e){ camNote(video, camTrouble(e)); return false; }
 }
 document.querySelectorAll(".flip").forEach((b)=>b.onclick = () => { if(cams.length > 1){ camAt = (camAt + 1) % cams.length; startCam($("#" + b.dataset.v)); } });
 function shrink(source, w, h, max){ const s=Math.min(1,max/Math.max(w,h)), c=document.createElement("canvas"); c.width=Math.round(w*s); c.height=Math.round(h*s); c.getContext("2d").drawImage(source,0,0,c.width,c.height); return c.toDataURL("image/jpeg",.8); }
