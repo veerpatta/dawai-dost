@@ -160,20 +160,24 @@ details.card summary{cursor:pointer}
 @media (min-width:900px){ .sheet{align-items:center} .sheetbox{border-radius:22px} .bells{grid-template-columns:repeat(4,1fr)} #list{display:block} }
 
 /* ---------- 19 Dec (3): the judges' guided demo (/try) ---------- */
-#tour{background:#fffaf0;border-bottom:2px solid var(--gold);padding:14px 16px 12px;max-width:720px;margin:0 auto}
 .tdots{display:flex;gap:6px;justify-content:center;margin-bottom:6px}.tdots span{width:28px;height:6px;border-radius:9px;background:#ead9b0}.tdots span.on{background:var(--gold)}.tdots span.done{background:var(--green)}
 .tstep{text-align:center;font-size:13px;font-weight:700;color:#8a5a00;text-transform:uppercase;letter-spacing:.5px}
-#tour h3{margin:2px 0 4px;font-size:24px;text-align:center}
-#tour p{margin:0 0 10px;font-size:16px;line-height:1.45}
-#tour .tnav{margin-top:10px}#tour .tnav button{padding:12px}
-.samples{display:flex;gap:8px;flex-wrap:wrap}.samples button{flex:1 1 30%;padding:10px 6px;font-size:15px;background:#fff;border:1.5px solid var(--line)}
 .en{display:block;font-size:15px;color:var(--muted);font-style:italic;margin:-4px 0 8px}
 .ask .en{margin:-4px 0 10px}.bellbox .en{margin:-6px 0 4px}
-body.touring #modeBtn{display:none}
-body.tour1 #now,body.tour1 #ttCard,body.tour1 #scan .row.two,body.tour1 #scan .note{display:none}
-body.tour2 #camCol,body.tour2 #result,body.tour2 #scan .note,body.tour2 .asks{display:none}
-body.tour3 #setup>*:not(.sethead):not(.voicecard):not(#listCard){display:none}
-body.tour3 .sethead .who,body.tour3 #listCard .row.two,body.tour3 #pickBox{display:none}
-body.tour4 #camCol,body.tour4 #result,body.tour4 .asks,body.tour4 #scan .note{display:none}
-@media (min-width:900px){ body.tour2 .cols,body.tour4 .cols{display:block} }
 #result{scroll-margin-top:72px}
+
+/* 23 Dec: sample-timetable note, and the live "writing it down" card in voice setup */
+.card.sample{background:#fffaf0;border:1.5px solid var(--gold)}
+#setupNow:empty{display:none}
+.draft{background:#fff;color:var(--ink);border-radius:14px;padding:12px 14px;margin-top:12px}
+.draft .dname{font-size:20px;font-weight:700}.draft .dname .small{font-weight:400}
+.draft .drow{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}.draft .dlab{width:92px;font-size:13px;color:var(--muted)}.draft .small{color:var(--muted)}
+.draft .pill{padding:5px 10px;border-radius:999px;font-size:15px;border:1.5px dashed #c9d3d1;color:#93a3a0}
+.draft .pill.yes{background:var(--green);border:1.5px solid var(--green);color:#fff}.draft .pill.no{border-style:solid;color:#93a3a0;text-decoration:line-through}
+.draft .pill.val{background:#e6f2f1;border:1.5px solid var(--teal);color:var(--teal)}
+.draft .pill.fresh{animation:fresh 1.2s ease}
+@keyframes fresh{0%{box-shadow:0 0 0 0 #f59e0b88}40%{box-shadow:0 0 0 6px #f59e0b55}100%{box-shadow:0 0 0 0 #f59e0b00}}
+@media (prefers-reduced-motion:reduce){.draft .pill.fresh{animation:none}}
+.draft .dsaid{margin-top:10px;font-size:15px;color:var(--muted)}.draft.done{outline:3px solid var(--green)}
+.draft .dok{margin-top:8px;font-weight:700;color:var(--green)}
+.result .unk{background:#fff6e5;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:15px}

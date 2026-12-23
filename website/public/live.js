@@ -90,7 +90,12 @@ async function seeMedicine(a){
       say: t.parts.join(" "), ask_taken: due ? ASK_TAKEN : "",
       next: due ? "Say the sentence, then ask ask_taken. If the person says yes (haan, le li), call mark_dose_taken with this medicine_id and slot now." : "Say the sentence only. Do not ask if it was taken."};
   }
-  if(r.status === "none"){ $("#result").innerHTML = `<div class="card result"><span class="chip bad">NOT ADDED</span><h3>${esc(a.name)}</h3><div class="say">${esc(notAdded())}</div>${read}</div>`; return {status:"none", say:notAdded()}; }
+  if(r.status === "none"){
+    const g = {name:String(a.name||"").slice(0,40), strength:String(a.strength||"").slice(0,30), salt:String(a.salt||"").slice(0,80), use: cfg.uses[a.use] ? a.use : ""};
+    const parts = showUnknown(g, read);
+    $("#addThis").onclick = () => { stopLive(); go("setup"); openAdd(); fill(g); };
+    return {status:"not_on_list", name:g.name, say:parts.join(" "), next:"Say the say sentence word for word. Do not ask if it was taken."};
+  }
   $("#result").innerHTML = `<div class="card result"><span class="chip soon">NOT SURE</span><div class="say">${esc(unsure())}</div>${read}</div>`;
   return {status:"unsure", say:unsure()};
 }
@@ -104,13 +109,13 @@ async function startLive(mode){
   if(mode === true) mode = "cam"; if(!mode || mode === false) mode = "talk";
   if(live) return stopLive();
   unlock();
-  if(!tryAllowed()) return tryLimit(); liveBtn = mode === "cam" ? "liveCam" : mode === "setup" ? "setupVoice" : "talk";
+  liveBtn = mode === "cam" ? "liveCam" : mode === "setup" ? "setupVoice" : "talk";
   let video = null;
   if(mode === "cam"){ video = $("#v1"); if(!(stream && video.videoWidth)) return toast("The camera is not on. Allow the camera first."); }
   if(mode === "setup"){ $("#c3").style.display = "block"; if(await startCam($("#v3"))) video = $("#v3"); }
   if(mode === "cam") $("#result").innerHTML = `<div class="card hint"><b>🎥 Live camera is on</b><br>Hold one medicine at a time in the dashed frame. Dawai Dost will name it.</div>`;
   const btn = $("#" + liveBtn); btn.disabled = true; btn.textContent = "⏳ Jud raha hoon…";
-  chatBox().innerHTML = "";
+  chatBox().innerHTML = ""; if(mode === "setup"){ draft = null; drawDraft(""); }
   const problems = [];
   let mic;
   try{ mic = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, channelCount:1}}); }
@@ -127,7 +132,7 @@ async function startLive(mode){
   liveNote(mode === "cam" ? `🎥 (${live.name}) दवा कैमरे में दिखाइए। आप पूछ भी सकते हैं: "ये कौन सी दवा है?"`
     : mode === "setup" ? `🎙️ (${live.name}) बोलिए, जैसे: "Telma 40 सुबह नाश्ते के बाद, रोज़ एक गोली"। या दवा कैमरे में दिखाइए।`
     : `🎙️ (${live.name}) बोलिए… जैसे: "मैंने BP की गोली ले ली" या "अभी कौन सी दवा लेनी है?"`);
-  const limit = TRY ? (mode === "setup" ? 2 * TRY_LIVE_MS : TRY_LIVE_MS) : mode === "setup" ? 600000 : 180000;
+  const limit = mode === "setup" ? 600000 : 180000;
   live.timer = setTimeout(()=>{ liveNote("⏱️ Time over. Press the button to talk again."); stopLive(); }, limit); // keeps the cost small
 }
 function stopLive(){
@@ -140,6 +145,28 @@ $("#liveCam").onclick = () => startLive("cam");
 $("#setupVoice").onclick = () => startLive("setup");
 
 // ---------- setting up by voice: the AI asks, these tools change the timetable ----------
+// The card under the button shows the medicine being set up. Every answer is written into it at once:
+// green = yes, struck out = no, dashed "?" = not asked yet. What you said is shown under it.
+let draft = null, heardNow = "";
+function startDraft(m){ const has = (m.when||[]).length > 0; draft = {id:m.id, no:[], food:has, days:has, dose:has, done:false}; heardNow = ""; drawDraft(""); }
+function drawDraft(fresh){
+  const box = $("#setupNow"); if(!box) return;
+  const m = draft && meds.find((x)=>x.id === draft.id); if(!m){ box.innerHTML = ""; return; }
+  const pill = (cls, txt, part) => `<span class="pill ${cls}${fresh === part ? " fresh" : ""}">${txt}</span>`;
+  const times = SLOTS.map((t)=> (m.when||[]).includes(t) ? pill("yes", "✔ " + SLOT_HI[t], "times") : draft.no.includes(t) ? pill("no", "✖ " + SLOT_HI[t], "times") : pill("", SLOT_HI[t] + " ?", "")).join("");
+  const food = draft.food ? pill("val", FOOD_BTN[m.food || ""], "food") : pill("", "खाने से पहले / बाद ?", "");
+  const days = draft.days ? pill("val", (m.days||[]).length ? "सिर्फ " + DAY_HI[m.days[0]] : "रोज़", "days") : pill("", "रोज़ ?", "");
+  const dose = draft.dose ? pill("val", DOSE_BTN[m.dose || ""], "dose") : pill("", "कितनी ?", "");
+  const all = (m.when||[]).length && draft.food && draft.days && draft.dose;
+  box.innerHTML = `<div class="draft ${all ? "done" : ""}"><div class="dname">💊 ${esc(m.name)} <span class="small">${esc(m.strength||"")}</span></div>
+    <div class="drow"><span class="dlab">कब · when</span>${times}</div>
+    <div class="drow"><span class="dlab">खाना · food</span>${food}</div>
+    <div class="drow"><span class="dlab">दिन · days</span>${days}</div>
+    <div class="drow"><span class="dlab">कितनी · dose</span>${dose}</div>
+    ${heardNow ? `<div class="dsaid">🗣️ आपने कहा: “${esc(heardNow.trim().slice(-120))}”</div>` : ""}
+    ${all ? `<div class="dok">✔ लिख लिया · saved in the timetable</div>` : ""}</div>`;
+}
+function heardYou(text){ if(!draft) return; heardNow += text; drawDraft(""); }
 const BELL_SLOTS = {morning:"Morning", afternoon:"Afternoon", evening:"Evening", night:"Night"};
 const SETUP_TOOLS = {
   list_medicines: async () => ({medicines: meds.map((m)=>({medicine_id:m.id, name:m.name, strength:m.strength||"", for:m.use||"", in_timetable:(m.when||[]).length > 0, plan: whenText(m) || "not in the timetable", dose:m.dose||""}))}),
@@ -150,21 +177,29 @@ const SETUP_TOOLS = {
     let m = r.status === "match" && meds.find((x)=>x.id === r.id);
     const isNew = !m;
     if(!m){ m = {id:"u"+Date.now(), name, strength, use:"", when:[], food:"", dose:"", days:[], expM:0, expY:0}; meds.unshift(m); keep(); }
-    refreshAll(); liveNote((isNew ? "➕ " : "✔ ") + m.name + (m.strength ? " " + m.strength : ""));
-    return {ok:true, medicine_id:m.id, name:m.name, strength:m.strength||"", new_medicine:isNew, plan_now: whenText(m) || "not in the timetable yet"};
+    startDraft(m); refreshAll(); liveNote((isNew ? "➕ " : "✔ ") + m.name + (m.strength ? " " + m.strength : ""));
+    const has = (m.when||[]).length > 0;
+    return {ok:true, medicine_id:m.id, name:m.name, strength:m.strength||"", new_medicine:isNew, plan_now: has ? planLine(m) : "not in the timetable yet",
+      next: has ? "It already has a plan. Say the plan_now and ask: कुछ बदलना है?" : "Ask the first missing thing (times)."};
   },
+  // Called after EVERY answer, with only what was just said. Each answer is written at once and shows on the card.
   set_schedule: async (a) => {
     const m = meds.find((x)=>x.id === a.medicine_id); if(!m) return {ok:false, say:"ये दवा नहीं मिली। नाम फिर से बताइए।"};
-    const times = String(a.times||"").split(/[,\s]+/).map((t)=>BELL_SLOTS[t.toLowerCase()]).filter(Boolean);
-    if(!times.length) return {ok:false, say:"कब लेनी है? सुबह, दोपहर, शाम या रात?"};
-    const food = ["Before food","After food","Empty stomach","Bedtime"].includes(a.food) ? a.food : "";
-    const di = DAY_EN.findIndex((d)=>d.toLowerCase() === String(a.days||"").trim().toLowerCase());
-    const dose = ["1 tablet","2 tablets","Half tablet","1 spoon"].includes(a.dose) ? a.dose : "";
-    Object.assign(m, {when: SLOTS.filter((t)=>times.includes(t)), food, days: di >= 0 ? [di] : [], dose});
-    keep(); refreshAll();
-    const say = `ठीक है। ${m.name} ${whenText(m)}${DOSE_EN[dose] ? ", " + DOSE_EN[dose] : ""}। लिख लिया।`;
-    liveNote("✔ " + m.name + ": " + planLine(m));
-    return {ok:true, say, next:"Say the say sentence, then ask: और कोई दवा?"};
+    if(!draft || draft.id !== m.id) startDraft(m);
+    const slots = (v) => String(v||"").split(/[,\s]+/).map((t)=>BELL_SLOTS[t.toLowerCase()]).filter(Boolean);
+    let fresh = "";
+    const yes = slots(a.times), no = slots(a.not_times);
+    if(yes.length){ m.when = SLOTS.filter((t)=>yes.includes(t) || ((m.when||[]).includes(t) && !no.includes(t))); fresh = "times"; }
+    if(no.length){ m.when = (m.when||[]).filter((t)=>!no.includes(t)); draft.no = [...new Set([...draft.no, ...no])].filter((t)=>!m.when.includes(t)); fresh = fresh || "times"; }
+    if(a.food){ m.food = ["Before food","After food","Empty stomach","Bedtime"].includes(a.food) ? a.food : ""; draft.food = true; fresh = "food"; }
+    if(a.days){ const di = DAY_EN.findIndex((d)=>d.toLowerCase() === String(a.days).trim().toLowerCase()); m.days = di >= 0 ? [di] : []; draft.days = true; fresh = "days"; }
+    if(a.dose){ m.dose = ["1 tablet","2 tablets","Half tablet","1 spoon"].includes(a.dose) ? a.dose : ""; draft.dose = true; fresh = "dose"; }
+    keep(); refreshAll(); drawDraft(fresh);
+    const missing = [!(m.when||[]).length && "times (सुबह / दोपहर / शाम / रात)", !draft.food && "food (खाने से पहले या बाद)", !draft.days && "days (रोज़ या हफ़्ते में एक दिन)", !draft.dose && "dose (कितनी गोली)"].filter(Boolean);
+    if(missing.length) return {ok:true, written: planLine(m) || "nothing yet", still_missing: missing, next:"Do not repeat what is written. Ask ONLY the first still_missing thing, in one short question."};
+    const say = `ठीक है। ${m.name} ${whenText(m)}${DOSE_EN[m.dose] ? ", " + DOSE_EN[m.dose] : ""}। लिख लिया।`;
+    if(!draft.done){ draft.done = true; drawDraft(fresh); liveNote("✔ " + m.name + ": " + planLine(m)); }
+    return {ok:true, written: planLine(m), still_missing: [], say, next:"Say the say sentence, then ask: और कोई दवा?"};
   },
   remove_from_timetable: async (a) => {
     const m = meds.find((x)=>x.id === a.medicine_id); if(!m) return {ok:false, say:"ये दवा नहीं मिली।"};
@@ -220,7 +255,7 @@ function geminiSession(mic, pass, model, camera, mode){
   return new Promise((ready, fail) => {
     const ws = new WebSocket(GEMINI_WS + encodeURIComponent(pass.token));
     const out = new AudioContext({sampleRate:24000}); let playAt = 0; const playing = new Set();
-    let inCtx = null, node = null, src = null, started = false;
+    let inCtx = null, node = null, src = null, started = false, newYou = true;
     const g = {name:"Gemini · " + model, ws, close(quiet){ clearInterval(g.frames); geminiBill(g); try{ ws.close(); }catch(e){} try{ node && node.disconnect(); src && src.disconnect(); inCtx && inCtx.close(); out.close(); }catch(e){} }};
     g.cost = {model, job: mode === "setup" ? "live setup" : camera ? "live camera" : "live talk", usage:[], t0:0, outSec:0, frames:0};
     live = g;
@@ -271,7 +306,8 @@ function geminiSession(mic, pass, model, camera, mode){
       }
       const sc = ev.serverContent; if(!sc) return;
       if(sc.interrupted){ playing.forEach((s)=>{ try{ s.stop(); }catch(e){} }); playing.clear(); playAt = 0; }
-      if(sc.inputTranscription && sc.inputTranscription.text) liveLog("you", sc.inputTranscription.text);
+      if(sc.inputTranscription && sc.inputTranscription.text){ if(newYou){ heardNow = ""; newYou = false; } liveLog("you", sc.inputTranscription.text); if(mode === "setup") heardYou(sc.inputTranscription.text); }
+      if(sc.turnComplete){ const b = chatBox(), l = b && b.lastElementChild; if(l) l.dataset.who = "-"; newYou = true; }
       if(sc.outputTranscription && sc.outputTranscription.text) liveLog("dost", sc.outputTranscription.text);
       for(const part of (sc.modelTurn && sc.modelTurn.parts) || []){
         const d = part.inlineData; if(!d || !d.data) continue;
