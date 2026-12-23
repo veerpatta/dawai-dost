@@ -271,6 +271,8 @@ export async function ping(reader) {
 // Rule 4: name fits but the inside could not be read -> "show me the other side", never "take it".
 // Rule 5: another name, but the same medicine inside as one on the list -> "same medicine, don't take both".
 // Rule 6: more than one medicine fits, or a number is missing -> "unsure".
+// Rule 7: ONE letter is different and another medicine is inside -> it is another medicine, not a misread letter
+//         (Okamet is for sugar, Okacet is for allergy). Nothing saved inside to check with -> "unsure", near: true.
 const NOISE = /\b(tablets?|tabs?|capsules?|caps?|syrup|suspension|mg|mcg|ml|ip)\b/g;
 const letters = (s) => String(s).toLowerCase().replace(NOISE, " ").replace(/[^a-z]/g, "");
 const numbers = (s) => new Set(String(s).match(/\d+(\.\d+)?/g) || []);
@@ -286,8 +288,10 @@ export function matchMedicine(guess, shelf) {
   const fits = [];
   let needsNumber = false, otherNumber = null;
 
+  const another = (med) => checkInside(aiInside, insideOf(med.salt)) === "wrong" && insideOf(med.salt).length > 0;
   for (const med of shelf) {
     if (!lettersAlike(aiLetters, letters(med.name))) continue;
+    if (aiLetters !== letters(med.name) && another(med)) continue;   // Rule 7
     const needed = numbers(med.name);
     const medAll = numbers(med.name + " " + (med.strength || ""));
     if (needed.size && !aiAll.size) { needsNumber = true; continue; }
@@ -300,13 +304,15 @@ export function matchMedicine(guess, shelf) {
   if (fits.length > 1 || (!fits.length && needsNumber)) return { status: "unsure", ...extra };
   if (fits.length === 1) {
     const med = fits[0], medInside = insideOf(med.salt);
+    if (!medInside.length && aiLetters !== letters(med.name)) return { status: "unsure", id: med.id, near: true, ...extra }; // Rule 7
     if (!medInside.length) return { status: "match", id: med.id, inside_checked: false, ...extra }; // nothing saved to compare with
     const inside = checkInside(aiInside, medInside);
     if (inside === "turn") return { status: "turn", id: med.id, ...extra };
     if (inside === "wrong") return { status: "wrong_inside", id: med.id, ...extra, list_inside: medInside.map(nice) };
     return { status: "match", id: med.id, inside_checked: true, ...extra };
   }
-  if (otherNumber) return { status: "other_number", id: otherNumber.id, ...extra };   // the pack is Telma 80, the list says Telma 40
+  if (otherNumber && another(otherNumber)) return { status: "wrong_inside", id: otherNumber.id, ...extra, list_inside: insideOf(otherNumber.salt).map(nice) }; // same name, but not only the number is different
+  if (otherNumber) return { status: "other_number", id: otherNumber.id, near: aiLetters !== letters(otherNumber.name), ...extra };   // the pack is Telma 80, the list says Telma 40
   // Not on the list by name. Is the same medicine inside one that IS on the list?
   for (const med of shelf.filter((m) => m.listed !== false)) {
     const medInside = insideOf(med.salt), shared = sharedInside(aiInside, medInside);

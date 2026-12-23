@@ -61,5 +61,15 @@
   {"why":"what is it for","pack":["Alprax 0.25","0.25 mg","Alprazolam IP 0.25 mg"],"list":[["Telma 40","40 mg","Telmisartan"]],"want":{"status":"none","use":""}},
   {"why":"what is it for","pack":["Mystery","",""],"list":[["Telma 40","40 mg","Telmisartan"]],"want":{"status":"none","use":""}},
   {"why":"what is it for","pack":["Montair LC","10 mg + 5 mg","Montelukast 10 mg + Levocetirizine 5 mg"],"list":[["Telma 40","40 mg","Telmisartan"]],"want":{"status":"none","use":"Breathing"}},
-  {"why":"what is it for","pack":["Meftal Spas","","Mefenamic Acid 250 mg + Dicyclomine Hydrochloride 10 mg"],"list":[["Telma 40","40 mg","Telmisartan"]],"want":{"status":"none","use":"Pain and swelling"}}
+  {"why":"what is it for","pack":["Meftal Spas","","Mefenamic Acid 250 mg + Dicyclomine Hydrochloride 10 mg"],"list":[["Telma 40","40 mg","Telmisartan"]],"want":{"status":"none","use":"Pain and swelling"}},
+  {"why":"one letter different, another medicine inside: Okacet is not Okamet","pack":["Okacet 10","10 mg","Each film coated tablet contains: Cetirizine Hydrochloride IP 10 mg"],"list":[["Okamet 500","500 mg","Metformin"]],"want":{"status":"none","use":"Allergy / cold"}},
+  {"why":"one letter different, another medicine inside: Vilnip is not Dilnip","pack":["Vilnip 50","50 mg","Each uncoated tablet contains: Vildagliptin 50 mg"],"list":[["Dilnip 10","10 mg","Cilnidipine"]],"want":{"status":"none","use":"Sugar (diabetes)"}},
+  {"why":"one letter different, the same mg, another medicine inside","pack":["Okacet 500","500 mg","Cetirizine Hydrochloride IP 10 mg"],"list":[["Okamet 500","500 mg","Metformin"]],"want":{"status":"none","use":"Allergy / cold"}},
+  {"why":"one letter different, but its medicine is on the list under another name","pack":["Okacet 10","10 mg","Cetirizine Hydrochloride IP 10 mg"],"list":[["Okamet 500","500 mg","Metformin"],["Cetzine 10","10 mg","Cetirizine"]],"want":{"status":"same_inside","id":"m1"}},
+  {"why":"one letter different, small print not read: never 'take it'","pack":["Okacet 10","10 mg",""],"list":[["Okamet 500","500 mg","Metformin"]],"want":{"status":"other_number","near":true}},
+  {"why":"one letter misread, but the right medicine is inside","pack":["Telmikand 40","40 mg","Telmisartan IP 40 mg"],"list":[["Telmikind 40","40 mg","Telmisartan"]],"want":{"status":"match","inside_checked":true}},
+  {"why":"one letter different and nothing saved inside: ask the family","pack":["Okacet 500","500 mg","Cetirizine Hydrochloride IP 10 mg"],"list":[["Okamet 500","500 mg",""]],"want":{"status":"unsure","near":true,"id":"m0"}},
+  {"why":"exactly the same name and nothing saved inside: as before","pack":["Okamet 500","500 mg","Metformin Hydrochloride IP 500 mg"],"list":[["Okamet 500","500 mg",""]],"want":{"status":"match","inside_checked":false}},
+  {"why":"same name, other mg AND another medicine inside: say the bigger difference","pack":["Olmax 40","40 mg","Esomeprazole Magnesium 40 mg"],"list":[["Olmax 20","20 mg","Olmesartan"]],"want":{"status":"wrong_inside"}},
+  {"why":"same name, other mg, the same medicine inside: as before","pack":["Olmax 40","40 mg","Olmesartan Medoxomil IP 40 mg"],"list":[["Olmax 20","20 mg","Olmesartan"]],"want":{"status":"other_number","near":false}}
 ]

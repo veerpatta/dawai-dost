@@ -86,8 +86,8 @@ function insideWarning(r, note){
   const packName = r.guessName || "", packFull = /\d/.test(packName) ? packName : (packName + " " + (r.guessStrength||"")).trim();
   const w = r.status === "same_inside" ? {chip:"SAME MEDICINE INSIDE", parts: [`रुकिए ${who}।`, r.difference === "name" ? `ये आपकी ${m.name} जैसी ही दवा है, बस नाम अलग है।` : r.difference === "number" ? `इसमें वही दवा है जो आपकी ${m.name} में है, पर नंबर अलग है।` : `इसमें वही दवा है जो आपकी ${m.name} में है: ${(r.shared||[]).join(", ")}।`, "दोनों साथ मत लीजिए। पहले घर वालों से पूछिए।"],
       en: `"This has the same medicine inside as your ${m.name} (${(r.shared||[]).join(", ")}). Do not take both. Ask the family first."`}
-    : r.status === "other_number" ? {chip:"OTHER STRENGTH", parts: [`रुकिए ${who}।`, `नाम वही है, पर नंबर अलग है। लिस्ट में ${m.name}${/\d/.test(m.name) ? "" : " " + (m.strength||"")} है, और ये ${packFull} है।`, "इसे मत लीजिए। पहले घर वालों से पूछिए।"],
-      en: `"Same name, other strength: the list has ${m.name}${/\d/.test(m.name) ? "" : " " + (m.strength||"")}, this is ${packFull}. Do not take it. Ask the family first."`}
+    : r.status === "other_number" ? {chip:"OTHER STRENGTH", parts: [`रुकिए ${who}।`, `नाम ${r.near ? "मिलता-जुलता" : "वही"} है, पर नंबर अलग है। लिस्ट में ${m.name}${/\d/.test(m.name) ? "" : " " + (m.strength||"")} है, और ये ${packFull} है।`, "इसे मत लीजिए। पहले घर वालों से पूछिए।"],
+      en: `"${r.near ? "Almost the same name" : "Same name"}, other strength: the list has ${m.name}${/\d/.test(m.name) ? "" : " " + (m.strength||"")}, this is ${packFull}. Do not take it. Ask the family first."`}
     : r.status === "wrong_inside" ? {chip:"DIFFERENT MEDICINE INSIDE", parts: [`रुकिए ${who}।`, "नाम वही है, पर अंदर की दवा अलग है।", "इसे मत लीजिए। घर वालों को दिखाइए।"],
       en: `"Same name as your ${m.name}, but a different medicine inside (${inside || "?"} instead of ${(r.list_inside||[]).join(" + ")}). Do not take it."`}
     : r.status === "turn" && turnedOnce(r.id) ? {chip:"COULD NOT READ INSIDE", parts: [`${who}, नाम मिल रहा है, पर अंदर की दवा पढ़ नहीं पाया।`, "घर वालों से पूछिए।"],
@@ -105,8 +105,11 @@ function rememberUnknown(g, photo){ lastUnknown = {g, photo}; drawLastSeen(); }
 function drawLastSeen(){
   const box = $("#lastSeen"); if(!box) return;
   if(!lastUnknown){ box.innerHTML = ""; return; }
-  const g = lastUnknown.g;
-  box.innerHTML = `<div class="card"><b>Last pack shown, not on the list:</b> ${esc(g.name)} ${esc(g.strength||"")}${g.salt ? ` <span class="small">(${esc(g.salt)})</span>` : ""}<br><button class="main" id="addLast" style="margin-top:8px">➕ Add it to ${esc(who)}'s medicines</button></div>`;
+  const g = lastUnknown.g, near = g.near && meds.find((x)=>x.id === g.near);
+  box.innerHTML = `<div class="card"><b>Last pack shown, not on the list:</b> ${esc(g.name)} ${esc(g.strength||"")}${g.salt ? ` <span class="small">(${esc(g.salt)})</span>` : ""}
+    ${near ? `<br>The list has <b>${esc(near.name)}</b>: one letter is different. Look at the real pack.<br><button class="main" id="fixName" style="margin-top:8px">✔ Same medicine: correct the name in the list</button>` : ""}
+    <br><button class="main" id="addLast" style="margin-top:8px">➕ ${near ? "Another medicine: add it" : `Add it to ${esc(who)}'s medicines`}</button></div>`;
+  if(near) $("#fixName").onclick = () => { near.name = g.name; near.salt = near.salt || g.salt || ""; near.use = near.use || g.use || ""; keep(); lastUnknown = null; drawLastSeen(); refreshAll(); toast("✔ " + near.name); };
   $("#addLast").onclick = () => { openAdd(); if(lastUnknown.photo){ photos=[lastUnknown.photo]; drawThumbs(); } fill(g); lastUnknown = null; drawLastSeen(); };
 }
 const USE_EN = (u) => ({"Sugar (diabetes)":"sugar (diabetes)", "Gas / acidity":"gas and acidity", "Fever and pain":"fever and pain", "Bones (calcium)":"bones (calcium)", "Vitamin / strength":"vitamins", "Allergy / cold":"allergy and cold", "Infection (antibiotic)":"infection (antibiotic)", "Vomiting":"vomiting", "Itching":"itching", "Breathing":"breathing", "Sleep / worry":"sleep and worry", "Urine / prostate":"urine and prostate"})[u] || String(u||"").toLowerCase();
@@ -121,6 +124,14 @@ function showUnknown(g, note){
   return parts;
 }
 const unsure = () => `मुझे पक्का नहीं है। दवा का नाम और नंबर कैमरे के पास लाकर फिर दिखाइए।`;
+// One letter is different from a name on the list, and nothing is saved inside to check it with: only the family can decide.
+function showNear(r, g, note, photo){
+  const m = meds.find((x)=>x.id === r.id), parts = [`रुकिए ${who}। मुझे पक्का नहीं है।`, `लिस्ट में ${m ? m.name : ""} है, पर इस पर ${g.name} लिखा है।`, "पहले घर वालों को दिखाइए।"];
+  $("#result").innerHTML = `<div class="card result"><span class="chip soon">ONE LETTER IS DIFFERENT</span><h3>${esc(g.name)} <span class="small">${esc(g.strength||"")}</span></h3><div class="say">${esc(parts.join(" "))}</div>
+    <div class="en">In English: "Stop. I am not sure. The list says ${esc(m ? m.name : "")}, but this says ${esc(g.name)}. Show it to the family first."</div>${note||""}<div class="small">The family can correct the name in ⚙️ Setup.</div></div>`;
+  rememberUnknown({...g, use: r.use || "", inside: r.inside || [], near: r.id}, photo);
+  return parts;
+}
 
 // ---------- voice ----------
 // Every sentence is fetched once and then kept on this device, so it plays at once next time.
@@ -315,6 +326,7 @@ async function scan(){
     const parts = showUnknown(g, read); rememberUnknown(g, photo);
     return sayAll(parts);
   }
+  if(r.status === "unsure" && r.near) return sayAll(showNear(r, r.guess, read, photo));
   if(r.status === "unsure"){ $("#result").innerHTML = `<div class="card result"><span class="chip soon">NOT SURE</span><div class="say">${esc(unsure())}</div>${read}</div>`; return say(unsure()); }
   $("#result").innerHTML = `<div class="card"><span class="chip grey">TRY AGAIN</span><p>${esc(r.message||"Something went wrong.")}</p></div>`;
 }
