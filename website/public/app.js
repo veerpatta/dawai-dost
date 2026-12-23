@@ -66,18 +66,28 @@ const notAdded = () => `${who}, ये दवा अभी जोड़ी न�
 // Stop comes first, then the name, then the use. The use is from OUR ingredient table (lib/inside.js) only, never the AI's guess.
 function unknownTalk(g){
   const use = cfg.uses[g.use] || "";
+  if(!(g.inside||[]).length) return [`रुकिए ${who}। ये आपकी लिस्ट में नहीं है।`, `ये ${g.name} है। पैक पलटकर छोटे अक्षर दिखाइए, तो बताऊँ ये किस चीज़ की दवा है।`, "अपने आप मत लीजिए।"];
   return [`रुकिए ${who}। ये आपकी लिस्ट में नहीं है।`, use ? `ये ${g.name} है, ${use} की दवा।` : `ये ${g.name} है। ये किस चीज़ की दवा है, मुझे पक्का नहीं पता।`, "अपने आप मत लीजिए, घर वालों या डॉक्टर से पूछिए।"];
 }
 const shelfForRules = () => meds.map((m)=>({id:m.id, name:m.name, strength:m.strength||"", salt:m.salt||"", listed:(m.when||[]).length > 0}));
 // The medicine INSIDE was checked: three warnings. Returns the sentence parts, or null when it is a plain match.
+// A good inside check is remembered 10 days: a half-used strip often has its small print cut off.
+const CHECK_DAYS = 10;
+const insideOkRecently = (m) => m.insideAt && Date.now() - m.insideAt < CHECK_DAYS * 864e5;
+const insideNote = (m) => `<div class="small">🔍 Inside checked on ${new Date(m.insideAt).toLocaleDateString("en-IN", {day:"numeric", month:"short"})}</div>`;
 // Ask to turn the pack only ONCE. If the small print is still unreadable after that, stop asking: ask the family.
 let lastTurn = {id:"", at:0};
 function turnedOnce(id){ const again = lastTurn.id === id && Date.now() - lastTurn.at < 3 * 60000; if(!again) lastTurn = {id, at:Date.now()}; return again; }
 function insideWarning(r, note){
   const m = meds.find((x)=>x.id === r.id); if(!m) return null;
+  if(r.status === "match" && r.inside_checked){ m.insideAt = Date.now(); keep(); }
+  if(r.status === "turn" && insideOkRecently(m)) return null; // checked in the last 10 days: counts as a match
   const inside = (r.inside||[]).join(" + ");
-  const w = r.status === "same_inside" ? {chip:"SAME MEDICINE INSIDE", parts: [`रुकिए ${who}।`, (r.shared||[]).length === (r.inside||[]).length ? `ये आपकी ${m.name} जैसी ही दवा है, बस नाम अलग है।` : `इसमें वही दवा है जो आपकी ${m.name} में है: ${(r.shared||[]).join(", ")}।`, "दोनों साथ मत लीजिए। पहले घर वालों से पूछिए।"],
+  const packName = r.guessName || "", packFull = /\d/.test(packName) ? packName : (packName + " " + (r.guessStrength||"")).trim();
+  const w = r.status === "same_inside" ? {chip:"SAME MEDICINE INSIDE", parts: [`रुकिए ${who}।`, r.difference === "name" ? `ये आपकी ${m.name} जैसी ही दवा है, बस नाम अलग है।` : r.difference === "number" ? `इसमें वही दवा है जो आपकी ${m.name} में है, पर नंबर अलग है।` : `इसमें वही दवा है जो आपकी ${m.name} में है: ${(r.shared||[]).join(", ")}।`, "दोनों साथ मत लीजिए। पहले घर वालों से पूछिए।"],
       en: `"This has the same medicine inside as your ${m.name} (${(r.shared||[]).join(", ")}). Do not take both. Ask the family first."`}
+    : r.status === "other_number" ? {chip:"OTHER STRENGTH", parts: [`रुकिए ${who}।`, `नाम वही है, पर नंबर अलग है। लिस्ट में ${m.name}${/\d/.test(m.name) ? "" : " " + (m.strength||"")} है, और ये ${packFull} है।`, "इसे मत लीजिए। पहले घर वालों से पूछिए।"],
+      en: `"Same name, other strength: the list has ${m.name}${/\d/.test(m.name) ? "" : " " + (m.strength||"")}, this is ${packFull}. Do not take it. Ask the family first."`}
     : r.status === "wrong_inside" ? {chip:"DIFFERENT MEDICINE INSIDE", parts: [`रुकिए ${who}।`, "नाम वही है, पर अंदर की दवा अलग है।", "इसे मत लीजिए। घर वालों को दिखाइए।"],
       en: `"Same name as your ${m.name}, but a different medicine inside (${inside || "?"} instead of ${(r.list_inside||[]).join(" + ")}). Do not take it."`}
     : r.status === "turn" && turnedOnce(r.id) ? {chip:"COULD NOT READ INSIDE", parts: [`${who}, नाम मिल रहा है, पर अंदर की दवा पढ़ नहीं पाया।`, "घर वालों से पूछिए।"],
@@ -102,7 +112,8 @@ function drawLastSeen(){
 const USE_EN = (u) => ({"Sugar (diabetes)":"sugar (diabetes)", "Gas / acidity":"gas and acidity", "Fever and pain":"fever and pain", "Bones (calcium)":"bones (calcium)", "Vitamin / strength":"vitamins", "Allergy / cold":"allergy and cold", "Infection (antibiotic)":"infection (antibiotic)", "Vomiting":"vomiting", "Itching":"itching", "Breathing":"breathing", "Sleep / worry":"sleep and worry", "Urine / prostate":"urine and prostate"})[u] || String(u||"").toLowerCase();
 function showUnknown(g, note){
   const parts = unknownTalk(g);
-  const en = `In English: "Stop. It is NOT on your list. This is ${g.name}${g.use ? ", a medicine for " + USE_EN(g.use) : ", and I don't know for sure what it is for"}. Do not take it by yourself: ask the family or the doctor."`;
+  const en = !(g.inside||[]).length ? `In English: "Stop. It is NOT on your list. This is ${g.name}. Turn the pack and show the small letters, then I can say what it is for. Do not take it by yourself."`
+    : `In English: "Stop. It is NOT on your list. This is ${g.name}${g.use ? ", a medicine for " + USE_EN(g.use) : ", and I don't know for sure what it is for"}. Do not take it by yourself: ask the family or the doctor."`;
   $("#result").innerHTML = `<div class="card result"><span class="chip bad">NOT ON YOUR LIST</span><h3>${esc(g.name)} <span class="small">${esc(g.strength||"")}</span></h3>
     ${g.use || g.salt ? `<div class="unk">${g.use ? `💡 <b>${esc(cfg.uses[g.use] || g.use)}</b> · ${esc(g.use)}` : ""}${g.salt ? `<br><span class="small">Printed on the pack: ${esc(g.salt)}</span>` : ""}</div>` : ""}
     <div class="say">${esc(parts.join(" "))}</div><div class="en">${esc(en)}</div>${note || ""}
@@ -259,25 +270,25 @@ async function scan(){
   busy = false; btn.disabled = false; btn.textContent = "🔍 Yeh kaun si dawai hai?";
   $("#c1").classList.remove("busy"); video.play().catch(()=>{});
   const read = r.guess ? `<div class="small">The AI read: <b>${esc(r.guess.name)}</b> ${esc(r.guess.strength)}</div>` + datesLine(r.guess) : "";
-  const warn = insideWarning({...r, guessName: r.guess && r.guess.name}, read);
+  const warn = insideWarning({...r, guessName: r.guess && r.guess.name, guessStrength: r.guess && r.guess.strength}, read);
   if(warn) return sayAll(warn);
-  const m = r.status === "match" && meds.find((x)=>x.id === r.id);
+  const m = (r.status === "match" || r.status === "turn") && meds.find((x)=>x.id === r.id);
   if(m){
     if(!m.salt && r.guess.salt){ m.salt = r.guess.salt; keep(); } // remember what is inside, to check it next time
     // A starter medicine has no expiry saved: use the date the AI just read from this pack.
     // Saved without a use? Remember the use the AI worked out from the printed composition.
-    if(!m.use && r.guess.use){ m.use = r.guess.use; m.useByAi = true; keep(); }
+    if(!m.use && r.use){ m.use = r.use; keep(); } // the use from OUR table, never the AI's guess
     // The pack in the hand matters most: if the AI is SURE of its expiry date, use it (a new strip can have a new date).
     const g = r.guess, careful = g.date_sure !== undefined;
     const packSure = careful && g.date_sure && g.expiry_month && g.expiry_year;
     const seen = packSure ? {...m, expM: g.expiry_month, expY: g.expiry_year}
       : {...m, expM: m.expM || (careful ? 0 : g.expiry_month) || 0, expY: m.expY || (careful ? 0 : g.expiry_year) || 0};
-    showMed(seen); $("#result").firstChild.insertAdjacentHTML("beforeend", read);
+    showMed(seen); $("#result").firstChild.insertAdjacentHTML("beforeend", read + (r.status === "turn" && m.insideAt ? insideNote(m) : ""));
     if(!m.photo){ const im = new Image(); im.onload = () => { m.photo = shrink(im, im.width, im.height, 240); keep(); }; im.src = photo; } // remember what this pack looks like
     return;
   }
   if(r.status === "none"){
-    const g = {...r.guess, use: r.use || ""}; // the use from OUR table, not the AI's guess
+    const g = {...r.guess, use: r.use || "", inside: r.inside || []}; // the use from OUR table, not the AI's guess
     const parts = showUnknown(g, read); rememberUnknown(g, photo);
     return sayAll(parts);
   }

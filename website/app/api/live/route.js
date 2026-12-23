@@ -58,7 +58,7 @@ const SEE_TOOL = { type: "function", name: "medicine_in_view",
   parameters: { type: "object", properties: {
     name: { type: "string", description: "Brand name printed biggest on the pack, with its number, like Telma 40" },
     strength: { type: "string", description: "Strength as printed, like 40 mg, or empty" },
-    salt: { type: "string", description: "The real medicine name printed in smaller letters (the composition), with its strength, like Atorvastatin 10 mg. Empty if you cannot see it: then the app asks to turn the pack." },
+    salt: { type: "string", description: "The real medicine name printed in smaller letters (the composition), with its strength, like Atorvastatin 10 mg. Copy ONLY letters you can actually see in the picture now. Never fill it in from memory of the brand: if the small print is not visible or not sharp, leave it EMPTY, and the app asks to turn the pack." },
     use: { type: "string", enum: [...Object.keys(USES), "Not sure"], description: "What it is mainly for, decided from the printed composition. Not sure if you are not sure." },
   }, required: ["name", "strength", "salt", "use"], additionalProperties: false }, strict: true };
 const CAMERA_RULES = `
@@ -159,7 +159,7 @@ export async function POST(request) {
   if (body.provider === "gemini") return geminiPass(body);
   if (body.provider === "match") { // camera mode: which shelf medicine is this? Our rules, no AI.
     const shelf = Array.isArray(body.shelf) ? body.shelf.slice(0, 300) : [];
-    return json(matchMedicine({ name: String(body.name || "").slice(0, 60), strength: String(body.strength || "").slice(0, 40), salt: String(body.salt || "").slice(0, 160) }, shelf));
+    return json(matchMedicine({ name: String(body.name || "").slice(0, 60), strength: String(body.strength || "").slice(0, 40), salt: String(body.salt || "").slice(0, 400) }, shelf));
   }
   if (!env("OPENAI_LIVE_KEY")) return json({ error: "OpenAI live voice is not switched on." }, 503);
   const sdp = String(body.sdp || "");
