@@ -58,13 +58,14 @@ const SEE_TOOL = { type: "function", name: "medicine_in_view",
   parameters: { type: "object", properties: {
     name: { type: "string", description: "Brand name printed biggest on the pack, with its number, like Telma 40" },
     strength: { type: "string", description: "Strength as printed, like 40 mg, or empty" },
-    salt: { type: "string", description: "Composition / generic name printed on the pack, like Paracetamol, or empty" },
+    salt: { type: "string", description: "The real medicine name printed in smaller letters (the composition), with its strength, like Atorvastatin 10 mg. Copy ONLY letters you can actually see in the picture now. Never fill it in from memory of the brand: if the small print is not visible or not sharp, leave it EMPTY, and the app asks to turn the pack." },
     use: { type: "string", enum: [...Object.keys(USES), "Not sure"], description: "What it is mainly for, decided from the printed composition. Not sure if you are not sure." },
   }, required: ["name", "strength", "salt", "use"], additionalProperties: false }, strict: true };
 const CAMERA_RULES = `
 CAMERA MODE: you can see the person's camera (about one picture a second).
 - Each time a NEW medicine pack comes into view, read the brand name, strength and composition printed on it, choose what it is for from the list, and call medicine_in_view at once. Do this for ANY medicine, also one that is not in this home's list. Then say ONLY the "say" sentence it returns, word for word. It names the medicine, says what it is for, and says when to take it, or that it is NOT on the person's list.
 - If it returns ask_taken, ask that question right after. On "haan" call mark_dose_taken with its medicine_id and slot "now". If it returns no ask_taken, do not ask.
+- The app checks the medicine INSIDE (the composition), not only the name. If it returns status turn, say its sentence and wait for the other side of the pack. If it returns same_inside or wrong_inside, say its warning sentence slowly; never soften it.
 - Never say a medicine's use, time or expiry in your own words. Only the app's sentence counts. If status is not_on_list, never tell the person to take it.
 - If the name is blurry or hidden, say once: "दवा का नाम कैमरे के पास लाइए।" Do not guess.
 - If the same pack stays in view, stay quiet. Do not repeat yourself.
@@ -158,7 +159,7 @@ export async function POST(request) {
   if (body.provider === "gemini") return geminiPass(body);
   if (body.provider === "match") { // camera mode: which shelf medicine is this? Our rules, no AI.
     const shelf = Array.isArray(body.shelf) ? body.shelf.slice(0, 300) : [];
-    return json(matchMedicine({ name: String(body.name || "").slice(0, 60), strength: String(body.strength || "").slice(0, 40) }, shelf));
+    return json(matchMedicine({ name: String(body.name || "").slice(0, 60), strength: String(body.strength || "").slice(0, 40), salt: String(body.salt || "").slice(0, 400) }, shelf));
   }
   if (!env("OPENAI_LIVE_KEY")) return json({ error: "OpenAI live voice is not switched on." }, 503);
   const sdp = String(body.sdp || "");

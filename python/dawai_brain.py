@@ -133,13 +133,14 @@ def next_id(medicines):
     return "D" + str(biggest + 1)
 
 
-def add_medicine(name, strength, use, when, food, dose, exp_month, exp_year, photo_bytes):
+def add_medicine(name, strength, use, when, food, dose, exp_month, exp_year, photo_bytes, salt=""):
     """Put one new medicine on the shelf and return it."""
     medicines = load_medicines()
     med = {
         "id": next_id(medicines),
         "name": name.strip(),
         "strength": strength.strip(),
+        "salt": salt.strip(),
         "use": use,
         "when": when,
         "food": food,
@@ -571,13 +572,55 @@ def match_medicine(guess, medicines):
             continue                                        # the AI saw no number: not sure
         if not needed <= ai_numbers or not ai_name_numbers <= med_numbers:
             continue                                        # a number is different
-        if ai_numbers and med_numbers and not (ai_numbers & med_numbers):
-            continue                                        # the strengths do not agree
+        if ai_numbers != med_numbers:
+            continue                                        # every strength number must be the same
         fits.append(med)
 
     if len(fits) == 1:
         return fits[0]
     return None
+
+
+# ---------------------------------------------------------------
+# 4b. CHECK THE MEDICINE INSIDE, NOT ONLY THE NAME OUTSIDE
+# ---------------------------------------------------------------
+# Every pack must print the real medicine name (the salt) in small letters.
+# The AI only reads it. Our own table (inside.py, same as the website's lib/inside.js) says what it is for.
+from inside import inside_of, use_of_inside, check_inside, shared_inside, USE_HINDI
+
+
+def check_medicine(guess, medicines, who):
+    """Returns (status, medicine, sentence). The AI only reads. These rules decide."""
+    inside = inside_of(guess.get("salt", ""))
+    med = match_medicine(guess, medicines)
+    if med:
+        on_list = inside_of(med.get("salt", ""))
+        if not on_list:
+            return "match", med, ""                         # nothing saved to compare with
+        result = check_inside(inside, on_list)
+        if result == "turn":
+            return "turn", med, f"{who}, पैक पलटकर दिखाइए। अंदर की दवा का नाम पढ़ना है।"
+        if result == "wrong":
+            return "wrong_inside", med, f"रुकिए {who}। नाम वही है, पर अंदर की दवा अलग है। इसे मत लीजिए।"
+        return "match", med, ""
+    plain = lambda t: re.sub(r"[^a-z]", "", re.sub(r"\d.*", "", t.lower()))
+    if any(plain(m["name"]) == plain(guess["name"]) for m in medicines) and not re.search(r"\d", guess["name"] + guess.get("strength", "")):
+        return "unsure", None, "मुझे पक्का नहीं है। दवा का नाम और नंबर कैमरे के पास लाकर फिर दिखाइए।"
+    for other in medicines:                                 # same name, other number: Telma 80, list says Telma 40
+        if plain(other["name"]) and plain(other["name"]) == plain(guess["name"]):
+            return "other_number", other, (f"रुकिए {who}। नाम वही है, पर नंबर अलग है। लिस्ट में {other['name']} है, "
+                                           f"और ये {guess['name'] if re.search(r'\d', guess['name']) else guess['name'] + ' ' + guess.get('strength', '')} है। इसे मत लीजिए। पहले घर वालों से पूछिए।")
+    for other in medicines:                                 # another name, same medicine inside?
+        if shared_inside(inside, inside_of(other.get("salt", ""))):
+            return "same_inside", other, (f"रुकिए {who}। इसमें वही दवा है जो आपकी {other['name']} में है। "
+                                          "दोनों साथ मत लीजिए। पहले घर वालों से पूछिए।")
+    sentence = f"रुकिए {who}। ये आपकी लिस्ट में नहीं है। ये {guess['name']} है"
+    use = USE_HINDI.get(use_of_inside(guess.get("salt", "")), "")
+    if not inside:
+        sentence += "। पैक पलटकर छोटे अक्षर दिखाइए, तो बताऊँ ये किस चीज़ की दवा है।"
+    else:
+        sentence += f", {use} की दवा।" if use else "। ये किस चीज़ की दवा है, मुझे पक्का नहीं पता।"
+    return "none", None, sentence + " अपने आप मत लीजिए, घर वालों या डॉक्टर से पूछिए।"
 
 
 # ---------------------------------------------------------------

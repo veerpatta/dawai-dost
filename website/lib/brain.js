@@ -1,6 +1,7 @@
 // DAWAI DOST - the brain (runs on the server, keys never reach the phone)
 import { chargeGemini, chargeOpenAI, chargeChars } from "./meter.js";
 import { claudeRead, claudeModel } from "./claude.js";
+import { insideOf, useOfInside, nice, lettersAlike, checkInside, sharedInside } from "./inside.js";
 
 export const USES = {
   "Blood pressure": "ब्लड प्रेशर",
@@ -15,6 +16,24 @@ export const USES = {
   "Vitamin / strength": "ताकत और विटामिन",
   "Allergy / cold": "एलर्जी और जुकाम",
   "Infection (antibiotic)": "इन्फेक्शन",
+  "Vomiting": "उल्टी और जी मिचलाना",
+  "Itching": "खुजली",
+  "Breathing": "सांस",
+  "Sleep / worry": "नींद और घबराहट",
+  "Urine / prostate": "पेशाब और प्रोस्टेट",
+  "Stomach cramps": "पेट की मरोड़",
+  "Stomach worms": "पेट के कीड़ों",
+  "Loose motions": "दस्त",
+  "Constipation": "कब्ज",
+  "Liver": "लिवर",
+  "Muscle pain": "मांसपेशियों के दर्द",
+  "Nerve pain": "नसों के दर्द",
+  "Joint pain": "जोड़ों के दर्द",
+  "Uric acid": "यूरिक एसिड",
+  "Swelling and allergy (steroid)": "सूजन और एलर्जी",
+  "Cough": "खांसी और बलगम",
+  "Dizziness": "चक्कर",
+  "Fungal infection": "फंगल इन्फेक्शन",
 };
 
 // Starter shelf: medicines often found in Indian homes with people above 60.
@@ -244,47 +263,61 @@ export async function ping(reader) {
 }
 
 // ---------- 2. WHICH MEDICINE ON THE SHELF IS IT? ----------
+// The AI only READS the pack. These rules decide. Two checks: the name outside, and the medicine inside.
 // Rule 1: the letters of the name must be the same (one misread letter is allowed
 //         in long names, but an added letter is not: Pan and Pan D are different).
-// Rule 2: a number in the name must match exactly: Telma 40 is not Telma 80.
-// Rule 3: if more than one medicine fits, or the number is missing, say "unsure".
+// Rule 2: every strength number must be the same: Telma 40 is not Telma 80, 40+12.5 is not 80+12.5.
+// Rule 3: same name, but a different medicine inside -> "stop" (Olmax 20 is sold for BP AND for acidity).
+// Rule 4: name fits but the inside could not be read -> "show me the other side", never "take it".
+// Rule 5: another name, but the same medicine inside as one on the list -> "same medicine, don't take both".
+// Rule 6: more than one medicine fits, or a number is missing -> "unsure".
 const NOISE = /\b(tablets?|tabs?|capsules?|caps?|syrup|suspension|mg|mcg|ml|ip)\b/g;
 const letters = (s) => String(s).toLowerCase().replace(NOISE, " ").replace(/[^a-z]/g, "");
 const numbers = (s) => new Set(String(s).match(/\d+(\.\d+)?/g) || []);
 const within = (a, b) => [...a].every((x) => b.has(x));
-
-function lettersAlike(a, b) {
-  if (a === b) return a.length > 0;
-  if (a.length !== b.length || a.length < 6) return false;
-  let different = 0;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) different++;
-  return different <= 1;
-}
 
 export function matchMedicine(guess, shelf) {
   if (!guess || !guess.name) return { status: "none" };
   const aiLetters = letters(guess.name);
   const aiNameNumbers = numbers(guess.name);
   const aiAll = numbers(guess.name + " " + (guess.strength || ""));
+  const aiInside = insideOf(guess.salt);
+  const extra = { inside: aiInside.map(nice), use: useOfInside(`${guess.salt || ""} ${guess.strength || ""}`) };
   const fits = [];
-  let needsNumber = false;
+  let needsNumber = false, otherNumber = null;
 
   for (const med of shelf) {
     if (!lettersAlike(aiLetters, letters(med.name))) continue;
     const needed = numbers(med.name);
     const medAll = numbers(med.name + " " + (med.strength || ""));
     if (needed.size && !aiAll.size) { needsNumber = true; continue; }
-    if (!within(needed, aiAll) || !within(aiNameNumbers, medAll)) continue;
-    // Rule 4: every strength number must be the same (Telma H 80+12.5 is not 40+12.5).
-    // A number we could not check makes it "unsure", never a match.
+    if (!within(needed, aiAll) || !within(aiNameNumbers, medAll)) { if (medAll.size && med.listed !== false) otherNumber = med; continue; }
     if (aiAll.size && !medAll.size) { needsNumber = true; continue; }
-    if (!within(aiAll, medAll)) continue;
+    if (!within(aiAll, medAll)) { if (med.listed !== false) otherNumber = med; continue; }
     if (!within(medAll, aiAll)) { needsNumber = true; continue; }
     fits.push(med);
   }
-  if (fits.length === 1) return { status: "match", id: fits[0].id };
-  if (fits.length > 1 || needsNumber) return { status: "unsure" };
-  return { status: "none" };
+  if (fits.length > 1 || (!fits.length && needsNumber)) return { status: "unsure", ...extra };
+  if (fits.length === 1) {
+    const med = fits[0], medInside = insideOf(med.salt);
+    if (!medInside.length) return { status: "match", id: med.id, inside_checked: false, ...extra }; // nothing saved to compare with
+    const inside = checkInside(aiInside, medInside);
+    if (inside === "turn") return { status: "turn", id: med.id, ...extra };
+    if (inside === "wrong") return { status: "wrong_inside", id: med.id, ...extra, list_inside: medInside.map(nice) };
+    return { status: "match", id: med.id, inside_checked: true, ...extra };
+  }
+  if (otherNumber) return { status: "other_number", id: otherNumber.id, ...extra };   // the pack is Telma 80, the list says Telma 40
+  // Not on the list by name. Is the same medicine inside one that IS on the list?
+  for (const med of shelf.filter((m) => m.listed !== false)) {
+    const medInside = insideOf(med.salt), shared = sharedInside(aiInside, medInside);
+    if (!shared.length) continue;
+    // What is different? Only the "name", or the "number" (mg), or "more" (another medicine is in one of them, or no mg was read).
+    const medAll = numbers(med.name + " " + (med.strength || ""));
+    const nothingElse = [aiInside, medInside].every((x) => sharedInside(x, x).length === shared.length);
+    const difference = !nothingElse || !aiAll.size || !medAll.size ? "more" : within(aiAll, medAll) && within(medAll, aiAll) ? "name" : "number";
+    return { status: "same_inside", id: med.id, shared: shared.map(nice), difference, ...extra };
+  }
+  return { status: "none", ...extra };
 }
 
 // ---------- 3. VOICE ----------

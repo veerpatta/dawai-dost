@@ -96,7 +96,8 @@ function tick(meds, taken, id, slot, who, now){
   const k = dayKey(now), day = taken[k] || (taken[k] = {}), key = m.id + "|" + slot;
   if(day[key]) return {ok:false, reason:"already_ticked", at:day[key], say:`${who}, ${m.name} ${SLOT_HI[slot]} की ${day[key]} बजे ही ले ली गई थी। दोबारा मत लीजिए।`};
   day[key] = clock(now);
-  for(const old of Object.keys(taken)) if(old !== k) delete taken[old]; // keep only today
+  const oldest = dayKey(new Date(now - 30 * 864e5)); // keep 30 days (the home test runs 24 Dec to 6 Jan)
+  for(const old of Object.keys(taken)) if(old < oldest) delete taken[old];
   return {ok:true, medicine:m.name, slot, at:day[key], say:`ठीक है ${who}, ${m.name} ${SLOT_HI[slot]} की दवा ले ली, लिख लिया।`};
 }
 // ---------- when should this medicine be taken? (said after a pack is shown) ----------
@@ -111,7 +112,7 @@ function timingFor(m, taken, who, now){
   if(!(m.when || []).includes(s)) return {state:"later", say:`ये दवा ${whenText(m)} लेनी है। अभी नहीं।`};
   const at = ((taken || {})[dayKey(now)] || {})[m.id + "|" + s];
   if(at) return {state:"done", slot:s, at, say:`आप ये दवा आज ${SLOT_HI[s]} ${at} बजे ले चुके हैं। दोबारा मत लीजिए।`};
-  if(expiryState(m, now) === "none") return {state:"due", slot:s, check_expiry:true, say:`ये ${SLOT_HI[s]} की दवा है${food}। एक्सपायरी तारीख लिखी नहीं है, पहले पैक पर एक्सपायरी देख लीजिए, फिर लीजिए।`};
+  if(expiryState(m, now) === "none") return {state:"due", slot:s, check_expiry:true, say:`ये ${SLOT_HI[s]} की दवा है${food}।`}; // "take it now" only once the expiry is known; the pack line asks to check it
   return {state:"due", slot:s, say:`ये ${SLOT_HI[s]} की दवा है, अभी लेनी है${food}।`};
 }
 const ASK_TAKEN = "क्या आपने दवाई ले ली?";

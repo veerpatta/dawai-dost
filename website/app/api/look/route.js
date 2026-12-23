@@ -2,7 +2,7 @@
 // Two AIs (Gemini and Claude) read the same pack at the same time, from
 // every side (the phone sends the photo turned 4 ways). Our own rules then
 // decide which printed date is the EXPIRY, and both AIs must agree on it.
-import { USES } from "../../../lib/brain.js";
+import { USES, matchMedicine } from "../../../lib/brain.js";
 import { claudeRead } from "../../../lib/claude.js";
 import { metered, chargeGemini } from "../../../lib/meter.js";
 import { DATE_QUESTION, decideDates, agree } from "../../../lib/dates.js";
@@ -105,29 +105,6 @@ function combine(answers) {
   };
 }
 
-// The same matching rules as the Python app (dawai_brain.match_medicine).
-const NOISE = /\b(tablets?|tabs?|capsules?|caps?|syrup|suspension|mg|mcg|ml|ip)\b/g;
-const letters = (t) => String(t || "").toLowerCase().replace(NOISE, " ").replace(/[^a-z]/g, "");
-const numbers = (t) => new Set(String(t || "").match(/\d+(?:\.\d+)?/g) || []);
-const sub = (a, b) => [...a].every((x) => b.has(x));
-function alike(a, b) {
-  if (a === b) return a.length > 0;
-  if (a.length !== b.length || a.length < 6) return false;
-  let diff = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff++;
-  return diff <= 1;
-}
-function match(guess, shelf) {
-  const aiL = letters(guess.name), aiNameN = numbers(guess.name), aiN = numbers(guess.name + " " + guess.strength);
-  return shelf.filter((m) => {
-    if (!alike(aiL, letters(m.name))) return false;
-    const needed = numbers(m.name), medN = numbers(m.name + " " + (m.strength || ""));
-    if (needed.size && !aiN.size) return false;
-    if (!sub(needed, aiN) || !sub(aiNameN, medN)) return false;
-    if (aiN.size && medN.size && ![...aiN].some((x) => medN.has(x))) return false;
-    return true;
-  });
-}
-
 export const POST = metered(async function POST(request) {
   let body;
   try { body = await request.json(); } catch { return json({ status: "error", message: "Bad request." }, 400); }
@@ -145,7 +122,5 @@ export const POST = metered(async function POST(request) {
   }
   if (!guess.name) return json({ status: "unsure", guess });
   const shelf = (Array.isArray(body.shelf) ? body.shelf : []).slice(0, 200);
-  const fits = match(guess, shelf);
-  if (fits.length === 1) return json({ status: "match", id: fits[0].id, guess });
-  return json({ status: fits.length ? "unsure" : "none", guess });
+  return json({ ...matchMedicine(guess, shelf), guess });
 });
