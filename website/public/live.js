@@ -79,8 +79,10 @@ async function runTool(name, args){
 // Camera mode: the AI read a pack. Our match rules decide which medicine it is, and our sentence is said.
 let lastSeen = {id:"", at:0};
 async function seeMedicine(a){
-  let r; try{ r = await api({provider:"match", name:a.name, strength:a.strength, shelf:meds.map((m)=>({id:m.id, name:m.name, strength:m.strength||""}))}); }catch(e){ return {status:"error", say:unsure()}; }
-  const read = `<div class="small">🎥 Live camera · the AI read: <b>${esc(a.name)}</b> ${esc(a.strength||"")} · our rules checked it</div>`;
+  let r; try{ r = await api({provider:"match", name:a.name, strength:a.strength, salt:a.salt, shelf:shelfForRules()}); }catch(e){ return {status:"error", say:unsure()}; }
+  const read = `<div class="small">🎥 Live camera · the AI read: <b>${esc(a.name)}</b> ${esc(a.strength||"")}${a.salt ? " · inside: " + esc(a.salt) : ""} · our rules checked it</div>`;
+  const warn = insideWarning({...r, guessName:a.name}, read);
+  if(warn) return {status:r.status, say:warn.join(" "), next: r.status === "turn" ? "Say the sentence, then wait for the other side of the pack and call medicine_in_view again with the composition." : "Say the warning word for word. Never tell the person to take it."};
   const m = r.status === "match" && meds.find((x)=>x.id === r.id);
   if(m){
     const t = showMed(m, true); $("#result").firstChild.insertAdjacentHTML("beforeend", read);
@@ -91,9 +93,8 @@ async function seeMedicine(a){
       next: due ? "Say the sentence, then ask ask_taken. If the person says yes (haan, le li), call mark_dose_taken with this medicine_id and slot now." : "Say the sentence only. Do not ask if it was taken."};
   }
   if(r.status === "none"){
-    const g = {name:String(a.name||"").slice(0,40), strength:String(a.strength||"").slice(0,30), salt:String(a.salt||"").slice(0,80), use: cfg.uses[a.use] ? a.use : ""};
-    const parts = showUnknown(g, read);
-    $("#addThis").onclick = () => { stopLive(); go("setup"); openAdd(); fill(g); };
+    const g = {name:String(a.name||"").slice(0,40), strength:String(a.strength||"").slice(0,30), salt:String(a.salt||"").slice(0,80), use: r.use || ""}; // use from OUR table only
+    const parts = showUnknown(g, read); rememberUnknown(g, null);
     return {status:"not_on_list", name:g.name, say:parts.join(" "), next:"Say the say sentence word for word. Do not ask if it was taken."};
   }
   $("#result").innerHTML = `<div class="card result"><span class="chip soon">NOT SURE</span><div class="say">${esc(unsure())}</div>${read}</div>`;
@@ -182,7 +183,7 @@ const SETUP_TOOLS = {
   add_medicine: async (a) => {
     const name = String(a.name||"").trim().slice(0,40), strength = String(a.strength||"").trim().slice(0,30);
     if(!name) return {ok:false, say:"दवा का नाम फिर से बताइए।"};
-    let r = {status:"none"}; try{ r = await api({provider:"match", name, strength, shelf:meds.map((m)=>({id:m.id, name:m.name, strength:m.strength||""}))}); }catch(e){}
+    let r = {status:"none"}; try{ r = await api({provider:"match", name, strength, shelf:meds.map((m)=>({id:m.id, name:m.name, strength:m.strength||""}))}); }catch(e){} // by name only: no pack in the hand
     let m = r.status === "match" && meds.find((x)=>x.id === r.id);
     const isNew = !m;
     if(!m){ m = {id:"u"+Date.now(), name, strength, use:"", when:[], food:"", dose:"", days:[], expM:0, expY:0}; meds.unshift(m); keep(); }

@@ -133,13 +133,14 @@ def next_id(medicines):
     return "D" + str(biggest + 1)
 
 
-def add_medicine(name, strength, use, when, food, dose, exp_month, exp_year, photo_bytes):
+def add_medicine(name, strength, use, when, food, dose, exp_month, exp_year, photo_bytes, salt=""):
     """Put one new medicine on the shelf and return it."""
     medicines = load_medicines()
     med = {
         "id": next_id(medicines),
         "name": name.strip(),
         "strength": strength.strip(),
+        "salt": salt.strip(),
         "use": use,
         "when": when,
         "food": food,
@@ -571,13 +572,71 @@ def match_medicine(guess, medicines):
             continue                                        # the AI saw no number: not sure
         if not needed <= ai_numbers or not ai_name_numbers <= med_numbers:
             continue                                        # a number is different
-        if ai_numbers and med_numbers and not (ai_numbers & med_numbers):
-            continue                                        # the strengths do not agree
+        if ai_numbers != med_numbers:
+            continue                                        # every strength number must be the same
         fits.append(med)
 
     if len(fits) == 1:
         return fits[0]
     return None
+
+
+# ---------------------------------------------------------------
+# 4b. CHECK THE MEDICINE INSIDE, NOT ONLY THE NAME OUTSIDE
+# ---------------------------------------------------------------
+# Every pack must print the real medicine name (the salt) in small letters.
+# The AI only reads it. Our own table says what it is for. (Same table as the website's lib/inside.js.)
+INSIDE = {
+    "telmisartan": "ब्लड प्रेशर", "amlodipine": "ब्लड प्रेशर", "metoprolol": "ब्लड प्रेशर",
+    "losartan": "ब्लड प्रेशर", "olmesartan": "ब्लड प्रेशर", "hydrochlorothiazide": "ब्लड प्रेशर",
+    "metformin": "शुगर", "glimepiride": "शुगर", "sitagliptin": "शुगर", "dapagliflozin": "शुगर",
+    "aspirin": "दिल", "clopidogrel": "दिल", "atorvastatin": "कोलेस्ट्रॉल", "rosuvastatin": "कोलेस्ट्रॉल",
+    "levothyroxine": "थायराइड", "pantoprazole": "गैस और एसिडिटी", "omeprazole": "गैस और एसिडिटी",
+    "rabeprazole": "गैस और एसिडिटी", "domperidone": "उल्टी", "paracetamol": "बुखार और दर्द",
+    "ibuprofen": "दर्द और सूजन", "diclofenac": "दर्द और सूजन", "aceclofenac": "दर्द और सूजन",
+    "calcium": "हड्डियों की मज़बूती", "cholecalciferol": "हड्डियों की मज़बूती",
+    "cetirizine": "एलर्जी और जुकाम", "levocetirizine": "एलर्जी और जुकाम", "montelukast": "सांस",
+    "hydroxyzine": "खुजली", "amoxicillin": "इन्फेक्शन", "azithromycin": "इन्फेक्शन",
+}
+
+
+def inside_of(salt):
+    """'Atorvastatin Calcium 10 mg + Aspirin' -> ['aspirin', 'atorvastatin'].
+    Each part between + is one medicine; the first known name in it counts."""
+    found = []
+    for part in re.split(r"[+,/&]", salt.lower()):
+        known = [(part.find(name), name) for name in INSIDE if name in part]
+        if known:
+            found.append(min(known)[1])
+        elif re.sub(r"[^a-z]", "", part):
+            found.append("?" + re.sub(r"[^a-z]", "", part))    # a medicine we don't know
+    return sorted(set(found))
+
+
+def check_medicine(guess, medicines, who):
+    """Returns (status, medicine, sentence). The AI only reads. These rules decide."""
+    inside = inside_of(guess.get("salt", ""))
+    med = match_medicine(guess, medicines)
+    if med:
+        on_list = inside_of(med.get("salt", ""))
+        if not on_list:
+            return "match", med, ""                         # nothing saved to compare with
+        if not inside:
+            return "turn", med, f"{who}, पैक पलटकर दिखाइए। अंदर की दवा का नाम पढ़ना है।"
+        if inside != on_list:
+            return "wrong_inside", med, f"रुकिए {who}। नाम वही है, पर अंदर की दवा अलग है। इसे मत लीजिए।"
+        return "match", med, ""
+    plain = lambda t: re.sub(r"[^a-z]", "", re.sub(r"\d.*", "", t.lower()))
+    if any(plain(m["name"]) == plain(guess["name"]) for m in medicines):
+        return "unsure", None, "मुझे पक्का नहीं है। दवा का नाम और नंबर कैमरे के पास लाकर फिर दिखाइए।"
+    for other in medicines:                                 # another name, same medicine inside?
+        if inside and set(inside) & set(inside_of(other.get("salt", ""))):
+            return "same_inside", other, (f"रुकिए {who}। ये आपकी {other['name']} जैसी ही दवा है, बस नाम अलग है। "
+                                          "दोनों साथ मत लीजिए। पहले घर वालों से पूछिए।")
+    use = INSIDE.get(inside[0], "") if len(inside) == 1 else ""
+    sentence = f"रुकिए {who}। ये आपकी लिस्ट में नहीं है। ये {guess['name']} है"
+    sentence += f", {use} की दवा।" if use else "।"
+    return "none", None, sentence + " अपने आप मत लीजिए, घर वालों या डॉक्टर से पूछिए।"
 
 
 # ---------------------------------------------------------------

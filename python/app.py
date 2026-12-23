@@ -98,13 +98,17 @@ def dadaji_screen():
                 with st.spinner("The AI is reading the pack..."):
                     st.session_state.seen = brain.read_medicine_photos([shot])
             guess, message = st.session_state.seen
-            match = brain.match_medicine(guess, medicines) if guess else None
-            if match:
+            status, match, sentence = brain.check_medicine(guess, medicines, "दादाजी") if guess else ("none", None, "")
+            if status != "match" and guess:
+                st.session_state.chosen = None
+                st.error(sentence)
+                match = None
+            elif match:
                 st.session_state.chosen = match["id"]
                 st.caption(f"The AI read: {guess['name']} {guess['strength']}. " + brain.AI_NOTE)
                 if brain.dates_line(guess):
                     st.caption(brain.dates_line(guess))
-            elif guess:
+            elif guess and status == "match":
                 st.session_state.chosen = None
                 st.warning(f"The AI read '{guess['name']}', but I am not sure which medicine on the shelf "
                            "that is. Tap its picture, or add it in 'Dawai Jodo'.")
@@ -139,7 +143,7 @@ def dadaji_screen():
 # ---------------------------------------------------------------
 # SCREEN 2: DAWAI JODO (add a medicine)
 # ---------------------------------------------------------------
-FORM_KEYS = ["f_name", "f_strength", "f_month", "f_year", "f_use", "f_other_use",
+FORM_KEYS = ["f_name", "f_strength", "f_salt", "f_month", "f_year", "f_use", "f_other_use",
              "f_when", "f_food", "f_dose", "guess", "ai_message", "photos"]
 
 
@@ -226,6 +230,7 @@ def add_screen():
         if guess:  # put the AI's answer into the boxes below
             st.session_state.f_name = guess["name"]
             st.session_state.f_strength = guess["strength"]
+            st.session_state.f_salt = guess.get("salt", "")
             if guess["expiry_month"]:
                 st.session_state.f_month = guess["expiry_month"]
             if guess["expiry_year"] in year_choices():
@@ -255,6 +260,7 @@ def add_screen():
     left, right = st.columns(2)
     name = left.text_input("Medicine name", key="f_name")
     strength = right.text_input("Strength (like 500 mg)", key="f_strength")
+    right.text_input("Medicine inside (small letters, like Atorvastatin 10 mg)", key="f_salt")
     if "f_year" not in st.session_state:  # start on this year
         st.session_state.f_year = datetime.date.today().year
     month = left.selectbox("Expiry month", list(range(1, 13)), key="f_month")
@@ -291,7 +297,8 @@ def add_screen():
     if not ready:
         st.caption("You need a photo, a name and a use before you can save.")
     if st.button("💾 Save this medicine", type="primary", disabled=not ready):
-        med = brain.add_medicine(name, strength, use, when, food, dose, month, year, photos[0])
+        med = brain.add_medicine(name, strength, use, when, food, dose, month, year, photos[0],
+                                 st.session_state.get("f_salt", ""))
         if clip:
             brain.save_recorded_voice(med, clip.getvalue())
         elif use_cloud:

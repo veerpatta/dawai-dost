@@ -50,6 +50,7 @@
     <div class="cam small-cam" id="c3" style="display:none"><video id="v3" playsinline muted></video><div class="frame"></div></div>
     <button class="big" id="setupVoice">🎙️ Bol kar setup karo</button>
     <div id="setupNow"></div>
+    <div id="lastSeen"></div>
     <div id="setupChat" class="chat" style="display:none"></div>
   </div>
 
@@ -74,6 +75,7 @@
       <div>
         <label>Medicine name</label><input id="aName" placeholder="like Telma 40">
         <label>Strength</label><input id="aStrength" placeholder="like 40 mg">
+        <label>Medicine inside (small letters on the pack)</label><input id="aSalt" placeholder="like Atorvastatin 10 mg">
         <div class="row"><div><label>Expiry month</label><select id="aM"></select></div><div><label>Expiry year</label><select id="aY"></select></div></div>
         <label>What is it for?</label><select id="aUse"></select>
         <input id="aOther" placeholder="Type in Hindi, like: घुटनों का दर्द" style="display:none;margin-top:8px">

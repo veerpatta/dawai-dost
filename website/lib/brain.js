@@ -1,6 +1,7 @@
 // DAWAI DOST - the brain (runs on the server, keys never reach the phone)
 import { chargeGemini, chargeOpenAI, chargeChars } from "./meter.js";
 import { claudeRead, claudeModel } from "./claude.js";
+import { insideOf, useOfInside, knownInside, nice } from "./inside.js";
 
 export const USES = {
   "Blood pressure": "ब्लड प्रेशर",
@@ -15,6 +16,11 @@ export const USES = {
   "Vitamin / strength": "ताकत और विटामिन",
   "Allergy / cold": "एलर्जी और जुकाम",
   "Infection (antibiotic)": "इन्फेक्शन",
+  "Vomiting": "उल्टी और जी मिचलाना",
+  "Itching": "खुजली",
+  "Breathing": "सांस",
+  "Sleep / worry": "नींद और घबराहट",
+  "Urine / prostate": "पेशाब और प्रोस्टेट",
 };
 
 // Starter shelf: medicines often found in Indian homes with people above 60.
@@ -244,14 +250,19 @@ export async function ping(reader) {
 }
 
 // ---------- 2. WHICH MEDICINE ON THE SHELF IS IT? ----------
+// The AI only READS the pack. These rules decide. Two checks: the name outside, and the medicine inside.
 // Rule 1: the letters of the name must be the same (one misread letter is allowed
 //         in long names, but an added letter is not: Pan and Pan D are different).
-// Rule 2: a number in the name must match exactly: Telma 40 is not Telma 80.
-// Rule 3: if more than one medicine fits, or the number is missing, say "unsure".
+// Rule 2: every strength number must be the same: Telma 40 is not Telma 80, 40+12.5 is not 80+12.5.
+// Rule 3: same name, but a different medicine inside -> "stop" (Olmax 20 is sold for BP AND for acidity).
+// Rule 4: name fits but the inside could not be read -> "show me the other side", never "take it".
+// Rule 5: another name, but the same medicine inside as one on the list -> "same medicine, don't take both".
+// Rule 6: more than one medicine fits, or a number is missing -> "unsure".
 const NOISE = /\b(tablets?|tabs?|capsules?|caps?|syrup|suspension|mg|mcg|ml|ip)\b/g;
 const letters = (s) => String(s).toLowerCase().replace(NOISE, " ").replace(/[^a-z]/g, "");
 const numbers = (s) => new Set(String(s).match(/\d+(\.\d+)?/g) || []);
 const within = (a, b) => [...a].every((x) => b.has(x));
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 function lettersAlike(a, b) {
   if (a === b) return a.length > 0;
@@ -266,6 +277,8 @@ export function matchMedicine(guess, shelf) {
   const aiLetters = letters(guess.name);
   const aiNameNumbers = numbers(guess.name);
   const aiAll = numbers(guess.name + " " + (guess.strength || ""));
+  const aiInside = insideOf(guess.salt);
+  const extra = { inside: aiInside.map(nice), use: useOfInside(guess.salt) };
   const fits = [];
   let needsNumber = false;
 
@@ -275,16 +288,27 @@ export function matchMedicine(guess, shelf) {
     const medAll = numbers(med.name + " " + (med.strength || ""));
     if (needed.size && !aiAll.size) { needsNumber = true; continue; }
     if (!within(needed, aiAll) || !within(aiNameNumbers, medAll)) continue;
-    // Rule 4: every strength number must be the same (Telma H 80+12.5 is not 40+12.5).
-    // A number we could not check makes it "unsure", never a match.
     if (aiAll.size && !medAll.size) { needsNumber = true; continue; }
     if (!within(aiAll, medAll)) continue;
     if (!within(medAll, aiAll)) { needsNumber = true; continue; }
     fits.push(med);
   }
-  if (fits.length === 1) return { status: "match", id: fits[0].id };
-  if (fits.length > 1 || needsNumber) return { status: "unsure" };
-  return { status: "none" };
+  if (fits.length > 1 || (!fits.length && needsNumber)) return { status: "unsure", ...extra };
+  if (fits.length === 1) {
+    const med = fits[0], medInside = insideOf(med.salt);
+    if (!medInside.length) return { status: "match", id: med.id, inside_checked: false, ...extra }; // nothing saved to compare with
+    if (!aiInside.length) return { status: "turn", id: med.id, ...extra };
+    if (!sameList(aiInside, medInside)) return { status: "wrong_inside", id: med.id, ...extra, list_inside: medInside.map(nice) };
+    return { status: "match", id: med.id, inside_checked: true, ...extra };
+  }
+  // Not on the list by name. Is the same medicine inside one that IS on the list?
+  if (knownInside(aiInside)) {
+    for (const med of shelf.filter((m) => m.listed !== false)) {
+      const shared = insideOf(med.salt).filter((x) => aiInside.includes(x) && !x.startsWith("?"));
+      if (shared.length) return { status: "same_inside", id: med.id, shared: shared.map(nice), ...extra };
+    }
+  }
+  return { status: "none", ...extra };
 }
 
 // ---------- 3. VOICE ----------

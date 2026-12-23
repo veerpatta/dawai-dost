@@ -42,7 +42,7 @@ function packTalk(m){
   const e = expiry(m), tm = timingFor(m, taken, who);
   if(m.sticker || e.state === "bad") return {parts:[sentence(m)], timing: e.state === "bad" ? {state:"expired"} : {state:"sticker"}};
   const use = cfg.uses[m.use] || m.use;
-  const end = e.state === "none" ? "एक्सपायरी डेट पैक पर देख लीजिए।" : e.state === "soon" ? "ध्यान दीजिए, ये दवा जल्दी एक्सपायर होने वाली है।" : `ये दवा ${MONTHS[m.expM-1]} ${m.expY} तक ठीक है।`;
+  const end = e.state === "none" ? "पहले पैक पर एक्सपायरी डेट देख लीजिए, फिर लीजिए।" : e.state === "soon" ? "ध्यान दीजिए, ये दवा जल्दी एक्सपायर होने वाली है।" : `ये दवा ${MONTHS[m.expM-1]} ${m.expY} तक ठीक है।`;
   const dose = tm.state === "due" && DOSE[m.dose] ? DOSE[m.dose] + "।" : "";
   return {parts:[`${who}, ये ${m.name} है।${use ? " ये "+use+" की दवा है।" : ""}`, tm.say, dose, end].filter(Boolean), timing:tm};
 }
@@ -63,18 +63,45 @@ function enTalk(m, tm){
 const notAdded = () => `${who}, ये दवा अभी जोड़ी नहीं गई है। पहले इस दवा को जोड़िए।`;
 // A medicine that is NOT on Dadaji's list: still say its name and what it is for (the use comes only
 // from our fixed list, worked out from the composition printed on the pack), then say clearly it is not his.
+// Stop comes first, then the name, then the use. The use is from OUR ingredient table (lib/inside.js) only, never the AI's guess.
 function unknownTalk(g){
   const use = cfg.uses[g.use] || "";
-  return [`${who}, ये ${g.name} है।`, use ? `ये ${use} की दवा है।` : g.salt ? `पैक पर लिखा है: ${g.salt}।` : "", NOT_ON_LIST].filter(Boolean);
+  return [`रुकिए ${who}। ये आपकी लिस्ट में नहीं है।`, use ? `ये ${g.name} है, ${use} की दवा।` : `ये ${g.name} है। ये किस चीज़ की दवा है, मुझे पक्का नहीं पता।`, "अपने आप मत लीजिए, घर वालों या डॉक्टर से पूछिए।"];
 }
-const USE_EN = (u) => ({"Sugar (diabetes)":"sugar (diabetes)", "Gas / acidity":"gas and acidity", "Fever and pain":"fever and pain", "Bones (calcium)":"bones (calcium)", "Vitamin / strength":"vitamins", "Allergy / cold":"allergy and cold", "Infection (antibiotic)":"infection (antibiotic)"})[u] || String(u||"").toLowerCase();
+const shelfForRules = () => meds.map((m)=>({id:m.id, name:m.name, strength:m.strength||"", salt:m.salt||"", listed:(m.when||[]).length > 0}));
+// The medicine INSIDE was checked: three warnings. Returns the sentence parts, or null when it is a plain match.
+function insideWarning(r, note){
+  const m = meds.find((x)=>x.id === r.id); if(!m) return null;
+  const inside = (r.inside||[]).join(" + ");
+  const w = r.status === "same_inside" ? {chip:"SAME MEDICINE INSIDE", parts: [`रुकिए ${who}।`, (r.shared||[]).length === (r.inside||[]).length ? `ये आपकी ${m.name} जैसी ही दवा है, बस नाम अलग है।` : `इसमें वही दवा है जो आपकी ${m.name} में है: ${(r.shared||[]).join(", ")}।`, "दोनों साथ मत लीजिए। पहले घर वालों से पूछिए।"],
+      en: `"This has the same medicine inside as your ${m.name} (${(r.shared||[]).join(", ")}). Do not take both. Ask the family first."`}
+    : r.status === "wrong_inside" ? {chip:"DIFFERENT MEDICINE INSIDE", parts: [`रुकिए ${who}।`, "नाम वही है, पर अंदर की दवा अलग है।", "इसे मत लीजिए। घर वालों को दिखाइए।"],
+      en: `"Same name as your ${m.name}, but a different medicine inside (${inside || "?"} instead of ${(r.list_inside||[]).join(" + ")}). Do not take it."`}
+    : r.status === "turn" ? {chip:"TURN THE PACK", soft:true, parts: [`${who}, पैक पलटकर दिखाइए।`, "पीछे छोटे अक्षरों में अंदर की दवा का नाम लिखा होता है, वो पढ़ना है।"],
+      en: `"Looks like your ${m.name}. Turn the pack: I must read the medicine name printed in small letters before I can say anything."`}
+    : null;
+  if(!w) return null;
+  $("#result").innerHTML = `<div class="card result"><span class="chip ${w.soft ? "soon" : "bad"}">${w.chip}</span><h3>${esc(r.guessName||"")}</h3>${inside ? `<div class="unk"><span class="small">Inside (read from the pack): <b>${esc(inside)}</b></span></div>` : ""}<div class="say">${esc(w.parts.join(" "))}</div><div class="en">In English: ${esc(w.en)}</div>${note||""}</div>`;
+  return w.parts;
+}
+// A pack that is not on the list: Dadaji cannot add it. It waits in Setup for the grandson.
+let lastUnknown = null;
+function rememberUnknown(g, photo){ lastUnknown = {g, photo}; drawLastSeen(); }
+function drawLastSeen(){
+  const box = $("#lastSeen"); if(!box) return;
+  if(!lastUnknown){ box.innerHTML = ""; return; }
+  const g = lastUnknown.g;
+  box.innerHTML = `<div class="card"><b>Last pack shown, not on the list:</b> ${esc(g.name)} ${esc(g.strength||"")}${g.salt ? ` <span class="small">(${esc(g.salt)})</span>` : ""}<br><button class="main" id="addLast" style="margin-top:8px">➕ Add it to ${esc(who)}'s medicines</button></div>`;
+  $("#addLast").onclick = () => { openAdd(); if(lastUnknown.photo){ photos=[lastUnknown.photo]; drawThumbs(); } fill(g); lastUnknown = null; drawLastSeen(); };
+}
+const USE_EN = (u) => ({"Sugar (diabetes)":"sugar (diabetes)", "Gas / acidity":"gas and acidity", "Fever and pain":"fever and pain", "Bones (calcium)":"bones (calcium)", "Vitamin / strength":"vitamins", "Allergy / cold":"allergy and cold", "Infection (antibiotic)":"infection (antibiotic)", "Vomiting":"vomiting", "Itching":"itching", "Breathing":"breathing", "Sleep / worry":"sleep and worry", "Urine / prostate":"urine and prostate"})[u] || String(u||"").toLowerCase();
 function showUnknown(g, note){
   const parts = unknownTalk(g);
-  const en = `In English: "This is ${g.name}${g.use ? ", a medicine for " + USE_EN(g.use) : ""}. It is NOT on your list. Do not take it without asking the doctor or family."`;
+  const en = `In English: "Stop. It is NOT on your list. This is ${g.name}${g.use ? ", a medicine for " + USE_EN(g.use) : ", and I don't know for sure what it is for"}. Do not take it by yourself: ask the family or the doctor."`;
   $("#result").innerHTML = `<div class="card result"><span class="chip bad">NOT ON YOUR LIST</span><h3>${esc(g.name)} <span class="small">${esc(g.strength||"")}</span></h3>
     ${g.use || g.salt ? `<div class="unk">${g.use ? `💡 <b>${esc(cfg.uses[g.use] || g.use)}</b> · ${esc(g.use)}` : ""}${g.salt ? `<br><span class="small">Printed on the pack: ${esc(g.salt)}</span>` : ""}</div>` : ""}
     <div class="say">${esc(parts.join(" "))}</div><div class="en">${esc(en)}</div>${note || ""}
-    <button class="main" id="addThis" style="width:100%;margin-top:10px">➕ Add to ${esc(who)}'s medicines</button></div>`;
+    <div class="small">To add it, the family uses ⚙️ Setup.</div></div>`;
   return parts;
 }
 const unsure = () => `मुझे पक्का नहीं है। दवा का नाम और नंबर कैमरे के पास लाकर फिर दिखाइए।`;
@@ -171,8 +198,6 @@ function showMed(m, quiet){
   $("#result").innerHTML = `<div class="card result">${t.timing.state === "no_time" ? `<span class="chip bad">NOT ON YOUR LIST</span>` : ""}${medCard(m)}<div class="say">${esc(text)}</div><div class="en">${esc(enTalk(m, t.timing))}</div><div id="askBox"></div><button id="again">🔊 Sunao phir se</button></div>`;
   $("#again").onclick = () => sayAll(t.parts);
   const real = !m.sticker && meds.some((x)=>x.id===m.id);
-  if(real && t.timing.state === "no_time"){ $("#again").insertAdjacentHTML("afterend", `<button class="main" id="addThis" style="width:100%;margin-top:10px">➕ Add to ${esc(who)}'s medicines</button>`);
-    $("#addThis").onclick = () => { if(typeof stopLive === "function") stopLive(); go("setup"); openSheet(m.id); }; }
   if(quiet){ if(t.timing.state === "due" && real) askTaken(m, t.timing.slot, $("#askBox"), false); return t; } // the live voice says it and asks
   sayAll(t.parts).then(()=>{ if(t.timing.state === "due" && real) askTaken(m, t.timing.slot, $("#askBox"), true); });
   return t;
@@ -221,7 +246,7 @@ async function scan(){
   busy = true;
   const btn = $("#scanBtn"); btn.disabled = true; btn.textContent = "🤖 Dekh raha hoon…";
   $("#c1").classList.add("busy"); video.pause();
-  const shelf = meds.map((m)=>({id:m.id,name:m.name,strength:m.strength||""}));
+  const shelf = shelfForRules();
   let r; try{ r = await post("/api/look",{mode:"scan", photos: await allSides([photo]), shelf}); }catch(e){ r = null; }
   if(!r || r.status === "error"){ // the careful reader failed: use the older one
     try{ r = await post("/api/recognise",{photo:photo.split(",")[1], shelf}); }catch(e){ r = {status:"error",message:"No internet. Tap the medicine in Almaari instead."}; }
@@ -229,8 +254,11 @@ async function scan(){
   busy = false; btn.disabled = false; btn.textContent = "🔍 Yeh kaun si dawai hai?";
   $("#c1").classList.remove("busy"); video.play().catch(()=>{});
   const read = r.guess ? `<div class="small">The AI read: <b>${esc(r.guess.name)}</b> ${esc(r.guess.strength)}</div>` + datesLine(r.guess) : "";
+  const warn = insideWarning({...r, guessName: r.guess && r.guess.name}, read);
+  if(warn) return sayAll(warn);
   const m = r.status === "match" && meds.find((x)=>x.id === r.id);
   if(m){
+    if(!m.salt && r.guess.salt){ m.salt = r.guess.salt; keep(); } // remember what is inside, to check it next time
     // A starter medicine has no expiry saved: use the date the AI just read from this pack.
     // Saved without a use? Remember the use the AI worked out from the printed composition.
     if(!m.use && r.guess.use){ m.use = r.guess.use; m.useByAi = true; keep(); }
@@ -244,8 +272,8 @@ async function scan(){
     return;
   }
   if(r.status === "none"){
-    const parts = showUnknown(r.guess, read);
-    $("#addThis").onclick = () => { go("setup"); openAdd(); photos=[photo]; drawThumbs(); fill(r.guess); };
+    const g = {...r.guess, use: r.use || ""}; // the use from OUR table, not the AI's guess
+    const parts = showUnknown(g, read); rememberUnknown(g, photo);
     return sayAll(parts);
   }
   if(r.status === "unsure"){ $("#result").innerHTML = `<div class="card result"><span class="chip soon">NOT SURE</span><div class="say">${esc(unsure())}</div>${read}</div>`; return say(unsure()); }
@@ -358,8 +386,8 @@ function refreshAll(){ drawShelf(); if(typeof drawToday === "function") drawToda
 
 // ---------- add a new medicine (photo) ----------
 function drawThumbs(){ $("#thumbs").innerHTML = photos.map((p)=>`<img src="${p}" alt="">`).join(""); $("#shot").textContent = `📸 Take photo (${photos.length} of 4)`; $("#shot").disabled = photos.length>=4; $("#readBtn").disabled = !photos.length || !cfg.ai; }
-function fill(g){ $("#aName").value=g.name||""; $("#aStrength").value=g.strength||""; if(g.expiry_month) $("#aM").value=g.expiry_month; if(g.expiry_year && [...$("#aY").options].some((o)=>o.value==g.expiry_year)) $("#aY").value=g.expiry_year; if(g.use && cfg.uses[g.use]) $("#aUse").value = g.use; $("#readMsg").innerHTML = `The AI filled the boxes. <b>Check every box with the real pack.</b>` + (g.salt ? ` Printed composition: ${esc(g.salt)}.` : "") + (g.use && cfg.uses[g.use] ? ` The AI thinks it is for: <b>${esc(g.use)}</b>. Confirm this with the prescription.` : "") + (g.expiry_month && g.expiry_year ? "" : ` <b>It could not read the expiry date for sure. Look at the pack and fill it in.</b>`) + datesLine(g); }
-function resetAdd(){ photos=[]; drawThumbs(); ["aName","aStrength","aOther"].forEach((i)=>$("#"+i).value=""); ["aM","aY"].forEach((i)=>$("#"+i).value=""); $("#aUse").selectedIndex=0; $("#aOther").style.display="none"; $("#readMsg").textContent = cfg.ai ? "" : "AI reading is not switched on yet. Type the details yourself."; }
+function fill(g){ $("#aName").value=g.name||""; $("#aStrength").value=g.strength||""; if(g.expiry_month) $("#aM").value=g.expiry_month; if(g.expiry_year && [...$("#aY").options].some((o)=>o.value==g.expiry_year)) $("#aY").value=g.expiry_year; if(g.use && cfg.uses[g.use]) $("#aUse").value = g.use; $("#aSalt").value = g.salt || ""; $("#readMsg").innerHTML = `The AI filled the boxes. <b>Check every box with the real pack.</b>` + (g.salt ? ` Printed composition: ${esc(g.salt)}.` : "") + (g.use && cfg.uses[g.use] ? ` The AI thinks it is for: <b>${esc(g.use)}</b>. Confirm this with the prescription.` : "") + (g.expiry_month && g.expiry_year ? "" : ` <b>It could not read the expiry date for sure. Look at the pack and fill it in.</b>`) + datesLine(g); }
+function resetAdd(){ photos=[]; drawThumbs(); ["aName","aStrength","aSalt","aOther"].forEach((i)=>$("#"+i).value=""); ["aM","aY"].forEach((i)=>$("#"+i).value=""); $("#aUse").selectedIndex=0; $("#aOther").style.display="none"; $("#readMsg").textContent = cfg.ai ? "" : "AI reading is not switched on yet. Type the details yourself."; }
 $("#aUse").onchange = (e) => $("#aOther").style.display = e.target.value==="Other" ? "block" : "none";
 $("#shot").onclick = async () => { const p = await takePhoto($("#v2"), $("#f2")); if(p && photos.length<4){ photos.push(p); drawThumbs(); } };
 $("#clearBtn").onclick = resetAdd;
@@ -378,7 +406,7 @@ $("#saveBtn").onclick = () => {
   if(!photos.length) return toast("Take at least one photo first");
   if(!name) return toast("Type the medicine name");
   const thumb = new Image(); thumb.onload = () => {
-    const m = {id:"u"+Date.now(), name, strength:$("#aStrength").value.trim(), use, when:[], food:"", dose:"", days:[], expM:+$("#aM").value||0, expY:+$("#aY").value||0, photo:shrink(thumb,thumb.width,thumb.height,240)};
+    const m = {id:"u"+Date.now(), name, strength:$("#aStrength").value.trim(), salt:$("#aSalt").value.trim(), use, when:[], food:"", dose:"", days:[], expM:+$("#aM").value||0, expY:+$("#aY").value||0, photo:shrink(thumb,thumb.width,thumb.height,240)};
     meds.unshift(m); keep(); voiceFor(sentence(m)); resetAdd(); closeAdd(); drawShelf(); openSheet(m.id); toast("Saved " + name + ". Now choose when Dadaji takes it.");
   }; thumb.src = photos[0];
 };
