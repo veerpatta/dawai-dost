@@ -1,9 +1,9 @@
 // DAWAI DOST - where things are kept.
-// On this device only (localStorage). There is no database and no account.
+// On this device (localStorage), and online with a family code (family.js, /api/family). No account.
 // One app for everyone (23 Dec 2026): the old /try address now opens this same app.
 const store = localStorage;
-// A new phone starts with a real elderly timetable, so anyone (a judge too) sees it working at once.
-// Setup says it is a sample and has "Start empty". Uprise-D3 60K is the weekly one: only on Thursday.
+// The old sample timetable (removed 23 Dec 2026). Kept only to clear it from phones that still have it.
+
 const SAMPLE_EXTRA = [{id:"t1", name:"Uprise-D3 60K", strength:"60000 IU", salt:"Cholecalciferol (Vitamin D3)", use:"Bones (calcium)"}];
 const SAMPLE_PLAN = {
   s12: {when:["Morning"], food:"Before food", dose:"1 tablet"},            // Pan 40

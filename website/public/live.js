@@ -1,7 +1,7 @@
 // DAWAI DOST - today's timetable, "क्या आपने दवाई ले ली?", and talking to Dawai Dost.
 // The rules are in talk.js. This file draws the screen and runs the live voice.
 let taken = JSON.parse(store.dd_taken || "{}");
-const keepTaken = () => store.dd_taken = JSON.stringify(taken);
+const keepTaken = () => { store.dd_taken = JSON.stringify(taken); if(typeof syncSoon === "function") syncSoon(); };
 
 // ---------- the timetable ----------
 // Dadaji's copy has no buttons to learn: it only shows. Tapping a medicine asks "क्या आपने दवाई ले ली?".

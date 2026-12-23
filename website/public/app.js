@@ -10,7 +10,7 @@ let cfg = {ai:false, voice:"browser", starter:[], uses:{}};
 let meds = JSON.parse(store.dd_meds || "[]");
 let who = store.dd_who || "दादाजी";
 let photos = [], when = [], stream = null, cams = [], camAt = -1, busy = false;
-const keep = () => store.dd_meds = JSON.stringify(meds);
+const keep = () => { store.dd_meds = JSON.stringify(meds); if(typeof syncSoon === "function") syncSoon(); }; // and online, if this family saves online (family.js)
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function toast(t){ const el=$("#toast"); el.textContent=t; el.style.display="block"; clearTimeout(toast.t); toast.t=setTimeout(()=>el.style.display="none",3500); }
 
@@ -360,7 +360,6 @@ $("#pickFind").oninput = drawPick;
 $("#pickList").onclick = (ev) => { const b = ev.target.closest("[data-edit]"); if(b){ unlock(); openSheet(b.dataset.edit); } };
 function addStarter(){ const have = new Set(meds.map((m)=>m.id)); cfg.starter.forEach((s)=>{ if(!have.has(s.id)) meds.push({...s}); }); keep(); }
 $("#stickers").onclick = printStickers;
-$("#restore").onclick = () => { addStarter(); drawShelf(); toast("Starter medicines are back"); };
 $("#warm").onclick = () => { unlock(); warm($("#warmMsg")); };
 $("#who").onchange = (e) => { who = store.dd_who = e.target.value; drawShelf(); };
 
@@ -438,7 +437,7 @@ function go(name){
   if(typeof live !== "undefined" && live) stopLive(); // leaving a screen ends its live call
   stopCam(); window.scrollTo(0,0);
   if(name==="scan"){ $("#result").innerHTML = IDLE; startCam($("#v1")); drawToday(); }
-  if(name==="setup"){ closeAdd(); drawShelf(); drawSetTT(); drawCost(); drawBells(); $("#shareBox").innerHTML = ""; }
+  if(name==="setup"){ closeAdd(); drawShelf(); drawSetTT(); drawCost(); drawBells(); drawFamily(); $("#shareBox").innerHTML = ""; }
 }
 function openAdd(){ $("#add").style.display = "block"; startCam($("#v2")); $("#add").scrollIntoView({behavior:"smooth"}); }
 function closeAdd(){ $("#add").style.display = "none"; if(screen==="setup") stopCam(); }
@@ -513,9 +512,14 @@ $("#qrCard").onclick = async () => {
   w.document.close();
 };
 // ---------- the sample timetable a new phone starts with ----------
-function drawSample(){ $("#sampleCard").style.display = store.dd_sample === "1" ? "block" : "none"; }
-$("#sampleKeep").onclick = () => { store.dd_sample = "0"; drawSample(); };
-$("#sampleClear").onclick = () => { meds.forEach((m)=>{ m.when = []; m.days = []; m.food = ""; m.dose = ""; }); taken = {}; keepTaken(); keep(); store.dd_sample = "0"; drawSample(); refreshAll(); toast("Empty timetable. Press 🎙️ Bol kar setup karo to add Dadaji's medicines."); };
+function drawSample(){} // the sample timetable is gone (23 Dec 2026)
+// An old sample row: a starter medicine, unchanged, with the sample's own times (or none at all).
+function isOldSample(m){
+  const s = (cfg.starter||[]).concat(SAMPLE_EXTRA).find((x)=>x.id===m.id && x.name===m.name);
+  if(!s || (s.strength||"") !== (m.strength||"")) return false;
+  const p = SAMPLE_PLAN[m.id] || {when:[]}, same = (a,b) => JSON.stringify(a||[]) === JSON.stringify(b||[]);
+  return same(m.when, p.when) && (!(m.when||[]).length || ((m.food||"") === (p.food||"") && (m.dose||"") === (p.dose||"") && same(m.days, p.days)));
+}
 $("#scanBtn").onclick = scan;
 
 // The server's settings: the first medicines, what each one is for, and if the AI is ready.
@@ -547,10 +551,13 @@ function useSettings(c){
   if(!settings) return weakNet(); // a new phone with no internet: say so, never start with an almost empty list
   useSettings(settings);
   if(copy) askSettings().then((c)=>{ if(c) useSettings(c); }); // this phone opened at once; now get the newest settings
-  const onlyExtra = store.dd_sample === "1" && meds.length === SAMPLE_EXTRA.length; // an older version could start almost empty
-  if(!store.dd_seeded || onlyExtra){ if(onlyExtra) meds = []; addStarter(); store.dd_seeded = 1;
-    meds.push(...SAMPLE_EXTRA.map((m)=>({...m}))); meds.forEach((m)=>{ if(SAMPLE_PLAN[m.id]) Object.assign(m, SAMPLE_PLAN[m.id]); }); keep(); store.dd_sample = 1; store.dd_new = Date.now(); }
-  resetAdd(); drawSample(); go("scan"); loadScript(CDN.read); checkShare();
+  // No sample medicines (23 Dec 2026): a new phone starts empty, and the family adds the real ones in Setup.
+  // A phone that still has the old untouched sample loses those sample rows; anything the family added or changed stays.
+  if(store.dd_sample === "1"){ meds = meds.filter((m)=>!isOldSample(m)); store.dd_meds = JSON.stringify(meds); if(!meds.length){ taken = {}; store.dd_taken = "{}"; } }
+  store.dd_sample = "0"; store.dd_seeded = 1;
+  resetAdd(); go("scan"); loadScript(CDN.read);
+  if(!checkFamilyLink()) checkShare();
+  if(store.dd_family) pullFamily(); else if(meds.length) syncSoon(); // a phone that already has medicines starts saving them online
   if(cfg.ai){
     await voiceFor(notAdded()); await voiceFor(unsure());
     if(matchMedia("(min-width: 900px)").matches) warm(); // a laptop on Wi-Fi: get every voice ready in the background
