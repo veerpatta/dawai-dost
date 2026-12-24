@@ -576,7 +576,8 @@ def match_medicine(guess, medicines):
             continue                                        # the AI saw no number: not sure
         if not needed <= ai_numbers or not ai_name_numbers <= med_numbers:
             continue                                        # a number is different
-        if ai_numbers != med_numbers:
+        name_only = needed and not str(guess.get("strength") or "").strip() and needed <= ai_name_numbers
+        if ai_numbers != med_numbers and not (name_only and ai_numbers <= med_numbers):
             continue                                        # every strength number must be the same
         fits.append(med)
 

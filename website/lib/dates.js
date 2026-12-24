@@ -19,7 +19,7 @@ On strips both dates are often printed together with the batch number, like
 The batch number (B.No., Batch, Lot) is NOT a date. MRP and prices are not dates.
 
 Reply with JSON only, with exactly these keys:
-  "name": the brand name printed biggest on the pack, or "",
+  "name": the brand name printed biggest on the pack, or "", never the maker's company name (like Unison, Cipla, Sun). If the name is cut off at the edge, give only the letters you can see; never guess the missing ones,
   "strength": like "500 mg", or "" if not printed,
   "salt": the composition / generic name if printed, or "",
   "use": what this medicine is mainly used for, decided from the printed

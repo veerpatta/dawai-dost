@@ -128,7 +128,7 @@ const textOf = (answer) => (answer?.candidates?.[0]?.content?.parts || []).filte
 const QUESTION = `These are photos of ONE medicine strip or box from India, taken from different sides.
 Read ONLY what is printed on it. Do not guess anything.
 Reply in JSON with exactly these keys:
-"name": the brand name printed biggest on the pack (with its number if printed, like "Telma 40"),
+"name": the brand name printed biggest on the pack (with its number if printed, like "Telma 40"), never the maker's company name (like Unison, Cipla, Sun). If the name is cut off at the edge, give only the letters you can see; never guess the missing ones,
 "strength": the strength such as "500 mg", or "" if not printed,
 "salt": the composition / generic name if printed, or "",
 "expiry_month": the expiry month as a number 1-12, or null if you cannot read it,
@@ -299,7 +299,10 @@ export function matchMedicine(guess, shelf) {
     if (!within(needed, aiAll) || !within(aiNameNumbers, medAll)) { if (medAll.size && med.listed !== false) otherNumber = med; continue; }
     if (aiAll.size && !medAll.size) { needsNumber = true; continue; }
     if (!within(aiAll, medAll)) { if (med.listed !== false) otherNumber = med; continue; }
-    if (!within(medAll, aiAll)) { needsNumber = true; continue; }
+    // The pack's name carries the number (Glimison-M1) and no other mg was read: the name is enough to go on,
+    // and the inside check below still asks to see the back (front of a strip shows only the name).
+    const nameOnly = needed.size && !String(guess.strength || "").trim() && within(needed, aiNameNumbers);
+    if (!within(medAll, aiAll) && !nameOnly) { needsNumber = true; continue; }
     fits.push(med);
   }
   if (fits.length > 1 || (!fits.length && needsNumber)) return { status: "unsure", ...extra };
