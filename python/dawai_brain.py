@@ -475,6 +475,10 @@ def parse_ai_reply(text):
         "use": reply.get("use") if reply.get("use") in USES else "",
     }
     dates = decide_dates(reply)
+    # One AI read a date that is already past: often a misread year (2022 for 2027). Check it, never "sure".
+    today = datetime.date.today()
+    if dates["sure"] and dates["expiry"] and dates["expiry"]["year"] * 12 + dates["expiry"]["month"] - 1 < today.year * 12 + today.month - 1:
+        dates = {**dates, "sure": False, "note": (dates["note"] + " Only one AI read this expiry and it is already past. Please check the pack.").strip()}
     if dates["sure"] and dates["expiry"]:  # only a date we are SURE about is filled in
         guess["expiry_month"] = dates["expiry"]["month"]
         guess["expiry_year"] = dates["expiry"]["year"]
@@ -594,6 +598,20 @@ def match_medicine(guess, medicines):
 from inside import inside_of, use_of_inside, check_inside, shared_inside, USE_HINDI
 
 
+def looks_like(a, b):
+    """Share of letter pairs in common, 0.4 or more = the names look alike (same as the website's looksLike)."""
+    pa = [a[i:i + 2] for i in range(len(a) - 1)]
+    pb = [b[i:i + 2] for i in range(len(b) - 1)]
+    if not pa or not pb:
+        return False
+    left, same = list(pb), 0
+    for x in pa:
+        if x in left:
+            same += 1
+            left.remove(x)
+    return 2 * same / (len(pa) + len(pb)) >= 0.4
+
+
 def check_medicine(guess, medicines, who):
     """Returns (status, medicine, sentence). The AI only reads. These rules decide."""
     inside = inside_of(guess.get("salt", ""))
@@ -627,10 +645,24 @@ def check_medicine(guess, medicines, who):
             pack_name = guess["name"] if re.search(r"\d", guess["name"]) else (guess["name"] + " " + guess.get("strength", "")).strip()
             return "other_number", other, (f"रुकिए {who}। नाम वही है, पर नंबर अलग है। लिस्ट में {other['name']} है, "
                                            f"और ये {pack_name} है। इसे मत लीजिए। पहले घर वालों से पूछिए।")
+    nums = lambda t: set(re.findall(r"\d+(?:\.\d+)?", t))
+    pack_nums = nums(guess["name"] + " " + guess.get("strength", ""))
     for other in medicines:                                 # another name, same medicine inside?
-        if shared_inside(inside, inside_of(other.get("salt", ""))):
+        shared = shared_inside(inside, inside_of(other.get("salt", "")))
+        if shared:
+            # Exactly the same inside, no other mg, and a name that looks a lot like the list name (ZITAZON-D for
+            # Sitason-D): a blurred or cut-off strip of the SAME medicine. Ask again, never "take it".
+            on_list = inside_of(other.get("salt", ""))
+            same_only = len(shared_inside(inside, inside)) == len(shared) == len(shared_inside(on_list, on_list))
+            list_nums = nums(other["name"] + " " + other.get("strength", ""))
+            if same_only and (not pack_nums or not list_nums or pack_nums == list_nums) and looks_like(name_letters(guess["name"]), name_letters(other["name"])):
+                return "unsure", None, f"रुकिए {who}। मुझे पक्का नहीं है। पूरा नाम कैमरे के पास लाकर फिर दिखाइए।"
             return "same_inside", other, (f"रुकिए {who}। इसमें वही दवा है जो आपकी {other['name']} में है। "
                                           "दोनों साथ मत लीजिए। पहले घर वालों से पूछिए।")
+    words = lambda t: [w for w in re.split(r"[^a-z0-9]+", t.lower()) if w and w not in ("tablet", "tablets", "tab", "tabs", "capsule", "capsules", "mg", "ip")]
+    starts = lambda a, b: 0 < len(a) < len(b) and b[:len(a)] == a
+    if any(starts(words(guess["name"]), words(m["name"])) or starts(words(m["name"]), words(guess["name"])) for m in medicines):
+        return "unsure", None, f"रुकिए {who}। मुझे पक्का नहीं है। पूरा नाम कैमरे के पास लाकर फिर दिखाइए।"   # a cut-off name
     sentence = f"रुकिए {who}। ये आपकी लिस्ट में नहीं है। ये {guess['name']} है"
     use = USE_HINDI.get(use_of_inside(guess.get("salt", "")), "")
     if not inside:

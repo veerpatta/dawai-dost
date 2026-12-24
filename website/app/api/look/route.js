@@ -91,6 +91,9 @@ function combine(answers) {
   const main = answers[["claude", "gemini", "gemini-quick"].find(named) || names[0]];
   let dates = null;
   for (const n of names) dates = agree(dates, decideDates(answers[n]));
+  // A date already past, read by one AI only, is often a misread year (2022 for 2027): check it, never "sure".
+  const now = new Date(), past = dates.expiry && dates.expiry.year * 12 + dates.expiry.month - 1 < now.getFullYear() * 12 + now.getMonth();
+  if (past && dates.sure && !dates.checkedTwice) dates = { ...dates, sure: false, note: [dates.note, "Only one AI read this expiry and it is already past. Please check the pack."].filter(Boolean).join(" ") };
   const use = USES[main.use] ? main.use : (names.map((n) => answers[n].use).find((u) => USES[u]) || "");
   return {
     name: String(main.name || "").trim(),

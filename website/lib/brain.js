@@ -279,6 +279,14 @@ const letters = (s) => String(s).toLowerCase().replace(NOISE, " ").replace(/[^a-
 const numbers = (s) => new Set(String(s).match(/\d+(\.\d+)?/g) || []);
 const within = (a, b) => [...a].every((x) => b.has(x));
 
+const pairs = (s) => { const out = []; for (let i = 0; i < s.length - 1; i++) out.push(s.slice(i, i + 2)); return out; };
+function looksLike(a, b) { // share of letter pairs in common (0..1); 0.4 or more = looks alike
+  const pa = pairs(a), pb = pairs(b); if (!pa.length || !pb.length) return false;
+  const left = [...pb]; let same = 0;
+  for (const x of pa) { const i = left.indexOf(x); if (i >= 0) { same++; left.splice(i, 1); } }
+  return (2 * same) / (pa.length + pb.length) >= 0.4;
+}
+
 export function matchMedicine(guess, shelf) {
   if (!guess || !guess.name) return { status: "none" };
   const aiLetters = letters(guess.name);
@@ -324,9 +332,19 @@ export function matchMedicine(guess, shelf) {
     // What is different? Only the "name", or the "number" (mg), or "more" (another medicine is in one of them, or no mg was read).
     const medAll = numbers(med.name + " " + (med.strength || ""));
     const nothingElse = [aiInside, medInside].every((x) => sharedInside(x, x).length === shared.length);
+    // Exactly the same medicine inside, no other mg, AND a name that looks a lot like the list name (ZITAZON-D for Sitason-D):
+    // a cut-off or blurred strip of the SAME medicine, not another brand. Ask to see it again, never "take it".
+    const sameNumbers = !aiAll.size || !medAll.size || (within(aiAll, medAll) && within(medAll, aiAll));
+    if (nothingElse && sameNumbers && looksLike(aiLetters, letters(med.name))) return { status: "unsure", id: med.id, near: true, ...extra };
     const difference = !nothingElse || !aiAll.size || !medAll.size ? "more" : within(aiAll, medAll) && within(medAll, aiAll) ? "name" : "number";
     return { status: "same_inside", id: med.id, shared: shared.map(nice), difference, ...extra };
   }
+  // The name read is the start of a list name, or the other way round (Supradyn / Supradyn Daily): the pack may be cut off.
+  // Never say "not on your list" then: ask to see the whole name.
+  const words = (s) => String(s).toLowerCase().replace(NOISE, " ").split(/[^a-z0-9]+/).filter(Boolean);
+  const starts = (a, b) => a.length && a.length < b.length && a.every((w, i) => w === b[i]);
+  const part = shelf.find((m) => m.listed !== false && (starts(words(guess.name), words(m.name)) || starts(words(m.name), words(guess.name))));
+  if (part) return { status: "unsure", id: part.id, near: true, ...extra };
   return { status: "none", ...extra };
 }
 
