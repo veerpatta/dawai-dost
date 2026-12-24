@@ -58,7 +58,7 @@ On Windows you can also double-click `1_install.bat` and then `2_start.bat`.
 
 ## Tests
 
-- Website rules: `cd website && node tests/check.mjs` (63 cases).
+- Website rules: `cd website && node tests/check.mjs` (76 cases).
 - The website and Python give the same answer for the same pack.
 
 _The live site deploys automatically from the `website/` folder of this repo (Vercel)._
