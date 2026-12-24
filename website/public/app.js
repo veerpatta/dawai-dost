@@ -578,7 +578,8 @@ function useSettings(c){
   $("#aUse").innerHTML = `<option value="">Choose…</option>` + Object.keys(cfg.uses).map((u)=>`<option>${u}</option>`).join("") + `<option>Other</option>`;
   $("#aUse").value = chosen;
 }
-(async function start(){
+// Start only once every script (live.js, bell.js, family.js) has loaded: on a slow network they can still be on their way.
+async function start(){
   $("#aM").innerHTML = `<option value="">—</option>` + MONTHS.map((_,i)=>`<option value="${i+1}">${String(i+1).padStart(2,"0")}</option>`).join("");
   const y = new Date().getFullYear(); let years = `<option value="">—</option>`; for(let i=y-3;i<=y+8;i++) years += `<option>${i}</option>`; $("#aY").innerHTML = years;
   $("#who").value = who;
@@ -598,4 +599,5 @@ function useSettings(c){
     await voiceFor(notAdded()); await voiceFor(unsure());
     if(matchMedia("(min-width: 900px)").matches) warm(); // a laptop on Wi-Fi: get every voice ready in the background
   }
-})();
+}
+if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();

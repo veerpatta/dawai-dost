@@ -56,13 +56,16 @@ function drawFamily(){
   const box = $("#familyBox"); if(!box) return;
   const c = store.dd_family;
   box.innerHTML = c
-    ? `<p>Family code: <b class="code">${niceCode(c)}</b></p><p class="small">${!store.dd_dirty ? "✔ Saved online" : familyErr === 503 ? "⚠ Online saving is not switched on yet. The medicines are safe on this phone" : familyErr ? "⏳ Not saved online yet (no internet?). It tries again by itself" : "⏳ Saving…"}. On any other phone or laptop: open Dawai Dost → Setup → type this code. Keep it private: whoever has it can see the medicines.</p>
+    ? `<p>Family code: <b class="code" id="familyCode">•••• •••• ••••</b> <button id="familyShow" class="codeshow">👁 Show</button></p><p class="small">${!store.dd_dirty ? "✔ Saved online" : familyErr === 503 ? "⚠ Online saving is not switched on yet. The medicines are safe on this phone" : familyErr ? "⏳ Not saved online yet (no internet?). It tries again by itself" : "⏳ Saving…"}. On any other phone or laptop: open Dawai Dost → Setup → type this code. Keep it private: whoever has it can see the medicines.</p>
        <div class="row two"><button id="familyLink">🔗 Show as QR code</button><button id="familyForget">✖ Stop on this phone</button></div><div id="familyQr"></div>`
     : `<p class="small">Saved online as soon as you add a medicine. You get a family code to open the same list on any phone or laptop.</p>`;
   box.insertAdjacentHTML("beforeend", `<div class="row two" style="margin-top:8px"><input id="familyIn" placeholder="Family code" autocomplete="off" autocapitalize="characters"><button id="familyOpen">📥 Open</button></div>`);
   $("#familyOpen").onclick = () => openFamily($("#familyIn").value);
   if(c){
-    $("#familyLink").onclick = async () => { await loadScript(CDN.qr); if(!window.qrcode) return toast("No internet: the code maker could not load.");
+    // Hidden by default: on stage the screen is seen by the hall's cameras, and the code opens the list.
+    $("#familyShow").onclick = () => { $("#familyCode").textContent = niceCode(c); clearTimeout(window.familyHide);
+      window.familyHide = setTimeout(() => { const e = $("#familyCode"); if(e) e.textContent = "•••• •••• ••••"; const q = $("#familyQr"); if(q) q.innerHTML = ""; }, 20000); };
+    $("#familyLink").onclick = async () => { clearTimeout(window.familyHide); window.familyHide = setTimeout(() => { const q = $("#familyQr"); if(q) q.innerHTML = ""; const e = $("#familyCode"); if(e) e.textContent = "•••• •••• ••••"; }, 20000); await loadScript(CDN.qr); if(!window.qrcode) return toast("No internet: the code maker could not load.");
       const q = qrcode(0, "M"); q.addData(location.origin + "/#family=" + c, "Byte"); q.make();
       $("#familyQr").innerHTML = `<div class="qrbox">${q.createSvgTag({cellSize:5, margin:2, scalable:true})}</div><p class="small">Scan with the other phone's camera.</p>`; };
     $("#familyForget").onclick = () => { if(!confirmTwice($("#familyForget"))) return; store.dd_family = ""; store.dd_synced = ""; store.dd_dirty = ""; drawFamily(); toast("This phone no longer saves online. The medicines stay on this phone."); };

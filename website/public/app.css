@@ -190,3 +190,4 @@ details.card summary{cursor:pointer}
 
 /* first view of a new phone */
 .welcome{border:2px solid #1f8a5b;background:#f1faf5}.welcome b{font-size:19px}.welcome ol{margin:8px 0 12px 20px;padding:0;line-height:1.5}.welcome #welcomeGo{background:#1f8a5b;color:#fff;box-shadow:0 4px 0 #136140}
+.codeshow{padding:4px 12px;font-size:15px;margin-left:6px}
