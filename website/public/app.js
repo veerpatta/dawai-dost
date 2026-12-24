@@ -299,7 +299,7 @@ async function scan(){
   const shelf = shelfForRules();
   let r; try{ r = await post("/api/look",{mode:"scan", photos: await allSides([photo]), shelf}); }catch(e){ r = null; }
   if(!r || r.status === "error"){ // the careful reader failed: use the older one
-    try{ r = await post("/api/recognise",{photo:photo.split(",")[1], shelf}); }catch(e){ r = {status:"error",message:"No internet. Tap the medicine in Almaari instead."}; }
+    try{ r = await post("/api/recognise",{photo:photo.split(",")[1], shelf}); }catch(e){ r = {status:"error",message:"No internet. Tap the medicine in the Aaj ki dawai list instead."}; }
   }
   busy = false; btn.disabled = false; btn.textContent = "🔍 Yeh kaun si dawai hai?";
   $("#c1").classList.remove("busy"); video.play().catch(()=>{});

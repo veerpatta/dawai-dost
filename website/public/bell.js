@@ -55,6 +55,7 @@ function ring(slot, rows, demo){
     await say(speak); if(!ringing) return;
     listenYesNo($("#bell"), (ans)=>{ if(ans === "yes") bellYes(); else bellLater(true); });
     if(ringing.rounds < 3) ringing.again = setTimeout(round, 45000); // no answer: ring again, three times at most
+    else ringing.again = setTimeout(()=>{ endRing(); drawToday(); }, 60000); // still no answer: close, so the next dose time can ring (the top card still shows what is left)
   };
   round();
 }
