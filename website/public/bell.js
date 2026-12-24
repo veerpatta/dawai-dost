@@ -90,6 +90,7 @@ async function notify(slot, rows){
 // A phone opened for the first time today does not ring at once for a time that had already passed.
 function checkBell(){
   if(!bellCfg.on || ringing || !$("#bell")) return;
+  if(store.dd_stage === "1") return; // practice / stage mode: never takes over the screen by itself
   const now = new Date(), mins = now.getHours() * 60 + now.getMinutes(), rows = plan(meds, taken);
   for(const s of SLOTS){
     const at = toMin(bellCfg.t[s]); if(mins < at || mins > at + 180) continue;  // ring for up to 3 hours after the time
