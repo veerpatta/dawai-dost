@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 const json = (data, code = 200) => Response.json(data, { status: code });
 const goodPhoto = (p) => typeof p === "string" && p.length > 100 && p.length < 1_500_000;
 const QUESTION = DATE_QUESTION.replace("{uses}", Object.keys(USES).join("; "));
-const LIMIT = parseInt(process.env.AI_TIME_LIMIT_MS || "20000", 10) || 20000;
+const LIMIT = parseInt(process.env.AI_TIME_LIMIT_MS || "25000", 10) || 25000;
 
 function geminiKeys() {
   const names = Object.keys(process.env).filter((k) => /GEMINI|GOOGLE/.test(k) && /KEY/.test(k) && (process.env[k] || "").trim().length > 20);
@@ -47,11 +47,12 @@ async function geminiOnce(photos, key, model) {
 }
 
 // Try each Gemini key and model until one answers.
-async function geminiRead(photos) {
+async function geminiRead(photos, quick) {
   const keys = geminiKeys();
   if (!keys.length) throw new Error("no Gemini key");
   const env = (process.env.GEMINI_MODEL || "").trim();
-  const models = [...new Set([env && !/tts|image|live/i.test(env) ? env : "", "gemini-flash-latest", "gemini-3.8-flash"].filter(Boolean))];
+  const models = quick ? ["gemini-flash-lite-latest", "gemini-3.8-flash-lite"]
+    : [...new Set([env && !/tts|image|live/i.test(env) ? env : "", "gemini-flash-latest", "gemini-3.8-flash"].filter(Boolean))];
   const errors = [];
   for (const key of keys) for (const model of models) {
     try { return await geminiOnce(photos, key, model); } catch (e) { errors.push(e.message); }
@@ -61,6 +62,9 @@ async function geminiRead(photos) {
 
 const READERS = {
   gemini: (photos) => geminiRead(photos),
+  // The quick reader answers in 2-5 s on real strips; the careful one can take 15-25 s.
+  // Both read at once, so a slow careful read never leaves the person with nothing.
+  "gemini-quick": (photos) => geminiRead(photos, true),
   claude: (photos) => (process.env.ANTHROPIC_API_KEY || "").trim() ? claudeRead(photos, QUESTION) : Promise.reject(new Error("no Claude key")),
 };
 
@@ -76,14 +80,15 @@ async function readAll(photos) {
     }).catch((e) => problems.push(name + ": " + (e.message || e))));
   const first = Promise.any(jobs.map((j) => j.then(() => { if (!Object.keys(answers).length) throw 0; })));
   try { await first; } catch { /* all failed */ }
-  if (Object.keys(answers).length) await Promise.race([Promise.allSettled(jobs), new Promise((ok) => setTimeout(ok, 6000))]);
+  if (Object.keys(answers).length) await Promise.race([Promise.allSettled(jobs), new Promise((ok) => setTimeout(ok, answers.gemini || answers.claude ? 4000 : 9000))]);
   return { answers, problems };
 }
 
 function combine(answers) {
   const names = Object.keys(answers);
   if (!names.length) return null;
-  const main = answers.claude && String(answers.claude.name || "").trim() ? answers.claude : answers[names[0]];
+  const named = (n) => answers[n] && String(answers[n].name || "").trim();
+  const main = answers[["claude", "gemini", "gemini-quick"].find(named) || names[0]];
   let dates = null;
   for (const n of names) dates = agree(dates, decideDates(answers[n]));
   const use = USES[main.use] ? main.use : (names.map((n) => answers[n].use).find((u) => USES[u]) || "");

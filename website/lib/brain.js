@@ -71,13 +71,14 @@ const EL_VOICE = () => env("ELEVENLABS_VOICE_ID", "Sxk6njaoa7XLsAFT7WcN"); // "A
 
 // ---------- WHO CAN READ A PACK ----------
 // Tried in this order. If one fails or has run out of credit, the next one gets a try:
-// OpenAI first (fastest and steadiest), then Gemini (paid key, then free key), then Claude.
+// Gemini first (paid key, then free key: about 1 second), then OpenAI, then Claude.
+// (24 Dec: OpenAI's old reader model was switched off and Claude's credit ran out.)
 // A provider with no key is skipped.
 const GEMINI_KEYS = () => [env("GEMINI_API_KEY"), env("GEMINI_API_KEY_FREE")].filter(Boolean);
 export const readers = () => [
-  env("OPENAI_API_KEY") && "openai",
   env("GEMINI_API_KEY") && "gemini",
   env("GEMINI_API_KEY_FREE") && "gemini-free",
+  env("OPENAI_API_KEY") && "openai",
   env("ANTHROPIC_API_KEY") && "claude",
 ].filter(Boolean);
 
