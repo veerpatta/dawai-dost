@@ -19,6 +19,7 @@ function ttHtml(forSetup){
   }).join("");
 }
 function drawToday(){
+  const w = document.getElementById("welcome"); if(w) w.style.display = meds.length ? "none" : "block";
   const s = slotNow(), now = new Date();
   $("#todayWhen").textContent = new Date().toLocaleDateString("hi-IN", {weekday:"long", day:"numeric", month:"long"});
   $("#tt").innerHTML = ttHtml(false); drawSetTT();

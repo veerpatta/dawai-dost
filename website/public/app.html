@@ -31,6 +31,14 @@ function weakNet(){
 
 <!-- ============ DADAJI: the only screen Dadaji needs ============ -->
 <section id="scan">
+  <!-- A new phone (for example after scanning the QR in the hall) has no medicines yet: one clear first step. -->
+  <div id="welcome" class="card welcome" style="display:none">
+    <b>👋 अपने दादा-दादी या नाना-नानी के लिए सेट कीजिए</b>
+    <p>Set this up for your grandparent in 5 minutes. It is free, and their list stays theirs.</p>
+    <ol><li>Tap the green button.</li><li>Show each medicine strip to the camera, or just say it aloud.</li><li>Choose when they take it.</li><li>Give the phone to them. They only press the yellow button.</li></ol>
+    <button class="big" id="welcomeGo">⚙️ Set up for my grandparent</button>
+    <div class="small">Already set up on another phone? Tap the button and type the family code.</div>
+  </div>
   <div id="now" class="card nowcard"></div>
   <div class="cols">
     <div id="camCol">
