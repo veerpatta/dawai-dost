@@ -520,6 +520,7 @@ $("#fileIn").onchange = async (ev) => {
   const f = ev.target.files[0]; ev.target.value = ""; if(!f) return;
   let d = null; try{ d = JSON.parse(await f.text()); }catch(e){}
   if(!d || d.app !== "dawai-dost" || !Array.isArray(d.meds)) return toast("That is not a Dawai Dost file.");
+  if(d.stage === true && !practice()) setPractice(true); // a stage example file never touches the real list online
   const keepPhotos = Object.fromEntries(meds.map((x)=>[x.id, x.photo]));
   meds = d.meds.filter((m)=>m && m.id && m.name).map((m)=>({...Object.fromEntries(FILE_KEYS.filter((k)=>m[k] !== undefined).map((k)=>[k, m[k]])), photo: keepPhotos[m.id]}));
   keep(); if(d.bell) saveBell(d.bell); if(d.who){ who = store.dd_who = d.who; $("#who").value = who; }

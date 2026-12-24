@@ -15,12 +15,23 @@ async function familyCall(body){
 }
 // Save a moment after the last change. If the internet is off, try again when it comes back.
 let syncTimer = null, syncing = false, familyErr = 0;
+// Practice / stage mode (24 Dec): nothing is saved online and nothing is loaded from online,
+// so a practice tick or a switched-off bell on the laptop never reaches Dadaji's phone at home.
+const practice = () => store.dd_stage === "1";
+function setPractice(on){
+  store.dd_stage = on ? "1" : "";
+  if(!on && store.dd_family){ store.dd_dirty = ""; store.dd_synced = "0"; pullFamily(); } // forget the practice: the real list comes back from online
+  markPractice(); drawFamily();
+  toast(on ? "Practice mode: nothing is saved online, and the bell does not ring by itself." : store.dd_family ? "Practice over. The real list is loading from online." : "Practice over.");
+}
+function markPractice(){ const c = document.getElementById("stageChip"); if(c) c.style.display = practice() ? "inline-block" : "none"; }
 function syncSoon(){
+  if(practice()) return;
   if(!store.dd_family){ if(!meds.length) return; store.dd_family = newCode(); }
   store.dd_dirty = "1"; clearTimeout(syncTimer); syncTimer = setTimeout(pushFamily, 1500); drawFamily();
 }
 async function pushFamily(){
-  if(!store.dd_family || syncing) return; syncing = true;
+  if(!store.dd_family || syncing || practice()) return; syncing = true;
   try{ const d = await familyCall({op:"save", code: store.dd_family, data: familyData()}); store.dd_synced = d.at; store.dd_dirty = ""; familyErr = 0; }
   catch(e){ familyErr = e.status || -1; if(e.status !== 400 && e.status !== 413) setTimeout(pushFamily, e.status === 503 ? 120000 : 20000); }
   finally{ syncing = false; drawFamily(); }
@@ -37,7 +48,7 @@ function useFamilyData(d){
 }
 // Get the newest list from online, unless this phone has changes that are not saved yet (then this phone wins).
 async function pullFamily(){
-  if(!store.dd_family) return;
+  if(!store.dd_family || practice()) return;
   if(store.dd_dirty) return pushFamily();
   try{ const d = await familyCall({op:"load", code: store.dd_family});
     if(d.at > Number(store.dd_synced || 0)){ useFamilyData(d.data); store.dd_synced = d.at; }
@@ -59,6 +70,12 @@ function drawFamily(){
     ? `<p>Family code: <b class="code" id="familyCode">•••• •••• ••••</b> <button id="familyShow" class="codeshow">👁 Show</button></p><p class="small">${!store.dd_dirty ? "✔ Saved online" : familyErr === 503 ? "⚠ Online saving is not switched on yet. The medicines are safe on this phone" : familyErr ? "⏳ Not saved online yet (no internet?). It tries again by itself" : "⏳ Saving…"}. On any other phone or laptop: open Dawai Dost → Setup → type this code. Keep it private: whoever has it can see the medicines.</p>
        <div class="row two"><button id="familyLink">🔗 Show as QR code</button><button id="familyForget">✖ Stop on this phone</button></div><div id="familyQr"></div>`
     : `<p class="small">Saved online as soon as you add a medicine. You get a family code to open the same list on any phone or laptop.</p>`;
+  box.insertAdjacentHTML("afterbegin", practice()
+    ? `<p class="practice">🎭 <b>Practice mode is on.</b> Ticks and changes stay on this device only and are not saved online. Leaving it brings back the real list from online.</p><button id="practiceBtn">✔ Leave practice mode</button>`
+    : "");
+  box.insertAdjacentHTML("beforeend", `<button id="practiceBtn2" class="small" style="margin-top:8px;${practice() ? "display:none" : ""}">🎭 Practice / stage mode (nothing saved online, no auto bell)</button>`);
+  if($("#practiceBtn")) $("#practiceBtn").onclick = () => setPractice(false);
+  $("#practiceBtn2").onclick = () => setPractice(true);
   box.insertAdjacentHTML("beforeend", `<div class="row two" style="margin-top:8px"><input id="familyIn" placeholder="Family code" autocomplete="off" autocapitalize="characters"><button id="familyOpen">📥 Open</button></div>`);
   $("#familyOpen").onclick = () => openFamily($("#familyIn").value);
   if(c){
@@ -82,4 +99,5 @@ function checkFamilyLink(){
   return true;
 }
 addEventListener("online", () => { if(store.dd_dirty) pushFamily(); });
+markPractice();
 document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") pullFamily(); });
