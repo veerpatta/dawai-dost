@@ -478,6 +478,7 @@ function openAdd(){ $("#add").style.display = "block"; startCam($("#v2")); $("#a
 function closeAdd(){ $("#add").style.display = "none"; if(screen==="setup") stopCam(); }
 $("#modeBtn").onclick = () => { unlock(); go(screen === "setup" ? "scan" : "setup"); };
 $("#backBtn").onclick = () => { unlock(); go("scan"); };
+if($("#welcomeGo")) $("#welcomeGo").onclick = () => { unlock(); go("setup"); };
 $("#openAdd").onclick = openAdd;
 function aiLimit(){ toast("Today's " + AI_PER_DAY + " AI reads on this phone are used up. Tap the medicine in Setup, or use a Scan-me sticker."); }
 
