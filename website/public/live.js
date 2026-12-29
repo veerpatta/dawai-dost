@@ -106,7 +106,7 @@ async function seeMedicine(a){
   return {status:"unsure", say:unsure()};
 }
 const shelfList = () => meds.map((m)=>({id:m.id, name:m.name}));
-async function api(body){ const r = await fetch("/api/live", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body)}); const d = await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error || ("server " + r.status)); return d; }
+async function api(body){ const r = await fetch("/api/live", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body), signal: timeLimit(20000)}); const d = await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error || ("server " + r.status)); return d; }
 
 const BTN = {talk:"🎙️ Baat karo", liveCam:"🎥 Live dikhao", setupVoice:"🎙️ Bol kar setup karo"};
 let liveBtn = "talk";
@@ -120,7 +120,7 @@ async function startLive(mode){
   if(mode === "cam"){ video = $("#v1"); if(!(stream && video.videoWidth)) return toast("The camera is not on. Allow the camera first."); }
   if(mode === "setup"){ $("#c3").style.display = "block"; if(await startCam($("#v3"))) video = $("#v3"); }
   if(mode === "cam") $("#result").innerHTML = `<div class="card hint"><b>🎥 Live camera is on</b><br>Hold one medicine at a time in the dashed frame. Dawai Dost will name it.</div>`;
-  const btn = $("#" + liveBtn); btn.disabled = true; btn.textContent = "⏳ Jud raha hoon…";
+  const btn = $("#" + liveBtn); btn.disabled = true; btn.innerHTML = `<span class="spin"></span> Jud raha hoon…`;
   chatBox().innerHTML = ""; if(mode === "setup"){ draft = null; drawDraft(""); }
   const problems = [];
   let mic;
