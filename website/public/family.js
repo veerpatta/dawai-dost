@@ -58,6 +58,7 @@ async function pullFamily(){
 async function openFamily(code){
   code = String(code||"").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if(code.length !== 12) return toast("The family code has 12 letters and numbers.");
+  toast("⏳ Opening the family's medicines…");
   try{ const d = await familyCall({op:"load", code}); store.dd_family = code; useFamilyData(d.data); store.dd_synced = d.at; store.dd_dirty = "";
     toast(`Opened ${meds.length} medicines for ${who}.`); }
   catch(e){ toast(e.status === 404 ? "No medicines are saved with that code." : "Could not reach the internet. Try again."); }

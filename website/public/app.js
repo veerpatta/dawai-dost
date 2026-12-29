@@ -146,27 +146,40 @@ async function voiceFor(text){
   let blob = await dbGet(key);
   if(blob) return blob;
   try{
-    const r = await fetch("/api/speak?v=" + cfg.voice + "&t=" + encodeURIComponent(text));
+    const r = await fetch("/api/speak?v=" + cfg.voice + "&t=" + encodeURIComponent(text), {signal: timeLimit(15000)});
     if(r.ok && (r.headers.get("content-type")||"").startsWith("audio")){ blob = await r.blob(); dbPut(key, blob); return blob; }
   }catch(e){}
   return null;
 }
 function phoneVoiceWait(text){ return new Promise((done)=>{ try{ speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang="hi-IN"; u.rate=.9; u.onend = u.onerror = () => done(); speechSynthesis.speak(u); setTimeout(done, 400 + text.length * 120); }catch(e){ done(); } }); }
 let sayId = 0, talkId = 0;
+// A small line at the bottom says when the voice is still coming and when it is speaking,
+// so a quiet moment never looks like a broken app.
+function voiceState(s){
+  const el = $("#voice"); if(!el) return;
+  clearTimeout(voiceState.t);
+  if(!s){ voiceState.t = setTimeout(()=>{ el.className = "voice"; }, 300); return; } // a short gap between two sentences does not blink
+  el.innerHTML = s === "loading" ? `<span class="spin"></span> आवाज़ आ रही है… <small>getting the voice</small>` : `🔊 बोल रहा हूँ… <small>speaking</small>`;
+  el.className = "voice on";
+}
 // Plays one sentence. The promise ends when the voice has finished (or after a safe wait).
 const say = (text) => { talkId++; return play(text); };
-async function play(text){
-  const id = ++sayId, blob = await voiceFor(text);
+async function play(text, got){   // got: the voice already fetched (null = it could not be, so use this device's voice)
+  const id = ++sayId, slow = setTimeout(()=>{ if(id === sayId) voiceState("loading"); }, 200);
+  const blob = got !== undefined ? got : await voiceFor(text); clearTimeout(slow);
   if(id !== sayId) return;                    // something newer is being said
-  if(!blob) return phoneVoiceWait(text);
+  voiceState("playing");
+  const quiet = () => { if(id === sayId) voiceState(""); };
+  if(!blob) return phoneVoiceWait(text).then(quiet);
   player.src = URL.createObjectURL(blob);
   return new Promise((done)=>{ const t = setTimeout(done, 20000); player.onended = player.onerror = () => { clearTimeout(t); done(); };
-    player.play().catch(()=>{ clearTimeout(t); phoneVoiceWait(text).then(done); }); });
+    player.play().catch(()=>{ clearTimeout(t); phoneVoiceWait(text).then(done); }); }).then(quiet);
 }
 // Several parts one after the other. All voices are fetched at once first, so there is no gap.
 async function sayAll(parts){
-  const id = ++talkId; await Promise.all(parts.map(voiceFor));
-  for(const p of parts){ if(id !== talkId) return; await play(p); }
+  const id = ++talkId, slow = setTimeout(()=>{ if(id === talkId) voiceState("loading"); }, 200);
+  const blobs = await Promise.all(parts.map(voiceFor)); clearTimeout(slow);
+  for(let i = 0; i < parts.length; i++){ if(id !== talkId) return; await play(parts[i], blobs[i]); } // never fetch twice: a hanging line waits once
 }
 async function warm(label){
   let ready = 0;
@@ -204,21 +217,24 @@ async function startCam(video){
   stopCam();
   const which = camAt >= 0 && cams[camAt] ? {deviceId:{exact:cams[camAt].deviceId}} : {facingMode:"environment"};
   video.parentElement.style.display = "";
+  camNote(video, ""); video.parentElement.classList.add("starting");
   try{
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("none");
     stream = await openCamera(which);
-    video.srcObject = stream; await video.play(); camNote(video, "");
+    video.srcObject = stream; await video.play(); camNote(video, ""); video.parentElement.classList.remove("starting");
     if(!cams.length) cams = (await navigator.mediaDevices.enumerateDevices()).filter((d)=>d.kind==="videoinput");
     if(camAt < 0){ const now = stream.getVideoTracks()[0].getSettings().deviceId; camAt = Math.max(0, cams.findIndex((d)=>d.deviceId===now)); }
     document.querySelectorAll(".flip").forEach((b)=>b.style.display = cams.length > 1 ? "block" : "none");
     return true;
-  }catch(e){ camNote(video, camTrouble(e)); return false; }
+  }catch(e){ video.parentElement.classList.remove("starting"); camNote(video, camTrouble(e)); return false; }
 }
 document.querySelectorAll(".flip").forEach((b)=>b.onclick = () => { if(cams.length > 1){ camAt = (camAt + 1) % cams.length; startCam($("#" + b.dataset.v)); } });
 function shrink(source, w, h, max){ const s=Math.min(1,max/Math.max(w,h)), c=document.createElement("canvas"); c.width=Math.round(w*s); c.height=Math.round(h*s); c.getContext("2d").drawImage(source,0,0,c.width,c.height); return c.toDataURL("image/jpeg",.8); }
 function fromFile(input){ return new Promise((done)=>{ input.onchange=()=>{ const f=input.files[0]; if(!f) return done(null); const img=new Image(); img.onload=()=>done(shrink(img,img.width,img.height,960)); img.onerror=()=>done(null); img.src=URL.createObjectURL(f); input.value=""; }; input.click(); }); }
 async function takePhoto(video, input){ return stream && video.videoWidth ? shrink(video, video.videoWidth, video.videoHeight, 960) : await fromFile(input); }
-async function post(path, body){ const r = await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}); return r.json(); }
+// Weak internet can leave a request hanging for ever: give up after a while, so the screen never waits for ever.
+function timeLimit(ms){ return typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined; }
+async function post(path, body, ms){ const r = await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body), signal: timeLimit(ms || 45000)}); return r.json(); }
 // The same photo turned 4 ways (0, 90, 180, 270 degrees), so an upside-down or sideways pack can still be read.
 function turned(dataUrl, ways){
   return new Promise((done)=>{ const img = new Image(); img.onload = () => {
@@ -287,22 +303,42 @@ function answerTaken(m, slot, box, ans){
   const t = `कोई बात नहीं ${who}। दवा लेकर हरा बटन दबाइए, या मुझसे बोलिए: ले ली।`;
   box.querySelector(".heard").textContent = t; say(t);
 }
+// While the pack is being read: the photo, what is happening, and how long it has been.
+let waitTimer = null;
+function showWait(photo){
+  $("#result").innerHTML = `<div class="card wait" role="status">
+    <div class="waitpic"><img src="${photo}" alt="The photo just taken"><span class="spin"></span></div>
+    <b class="waittitle">दवा पढ़ रहा हूँ…</b><span class="en">Reading your medicine…</span>
+    <ul><li class="done">फोटो ले ली <small>Photo taken</small></li><li class="now">AI पैक के अक्षर पढ़ रहा है <small>AI is reading the words on the pack</small></li><li>फिर हमारे नियम जाँचेंगे <small>Then our own rules check it</small></li></ul>
+    <div class="slide"><i></i></div><div class="small" id="waitNote"></div></div>`;
+  const t0 = Date.now(), note = () => {
+    const el = $("#waitNote"); if(!el) return clearInterval(waitTimer);
+    const s = Math.floor((Date.now() - t0) / 1000);
+    el.textContent = s + " s · " + (s < 30 ? "इसमें 30 सेकंड तक लग सकते हैं · it can take up to 30 seconds" : "इंटरनेट धीमा है, थोड़ा और रुकिए · slow internet, still reading");
+  };
+  clearInterval(waitTimer); waitTimer = setInterval(note, 500); note();
+  $("#result").scrollIntoView({behavior:"smooth", block:"nearest"});
+}
+let grabbing = false;                           // a second press while the first photo is being looked at does nothing
 async function scan(){
-  if(busy) return;
+  if(busy || grabbing) return;
   unlock();
   const video = $("#v1"), photo = await takePhoto(video, $("#f1")); if(!photo) return;
-  if(await fromSticker(photo)) return;          // a "Scan me" sticker: no AI, no internet needed
+  grabbing = true;
+  let sticker = false; try{ sticker = await fromSticker(photo); } finally { grabbing = false; }
+  if(sticker) return;                           // a "Scan me" sticker: no AI, no internet needed
   if(!aiAllowed()) return aiLimit();
   busy = true;
-  const btn = $("#scanBtn"); btn.disabled = true; btn.textContent = "🤖 Dekh raha hoon…";
-  $("#c1").classList.add("busy"); video.pause();
+  const btn = $("#scanBtn"); btn.disabled = true; btn.innerHTML = `<span class="spin"></span> Dekh raha hoon…`;
+  $("#c1").classList.add("busy"); video.pause(); showWait(photo);
   const shelf = shelfForRules();
   let r; try{ r = await post("/api/look",{mode:"scan", photos: await allSides([photo]), shelf}); }catch(e){ r = null; }
   if(!r || r.status === "error"){ // the careful reader failed: use the older one
-    try{ r = await post("/api/recognise",{photo:photo.split(",")[1], shelf}); }catch(e){ r = {status:"error",message:"No internet. Tap the medicine in the Aaj ki dawai list instead."}; }
+    try{ r = await post("/api/recognise",{photo:photo.split(",")[1], shelf}, 30000); }catch(e){ r = {status:"error",message:"No internet. Tap the medicine in the Aaj ki dawai list instead."}; }
   }
   busy = false; btn.disabled = false; btn.textContent = "🔍 Yeh kaun si dawai hai?";
-  $("#c1").classList.remove("busy"); video.play().catch(()=>{});
+  $("#c1").classList.remove("busy"); video.play().catch(()=>{}); clearInterval(waitTimer);
+  if(screen !== "scan" || (typeof live !== "undefined" && live)){ if($("#result .wait")) $("#result").innerHTML = IDLE; return; } // they moved on: do not speak over the next screen
   const read = r.guess ? `<div class="small">The AI read: <b>${esc(r.guess.name)}</b> ${esc(r.guess.strength)}</div>` + datesLine(r.guess) : "";
   const warn = insideWarning({...r, guessName: r.guess && r.guess.name, guessStrength: r.guess && r.guess.strength}, read);
   if(warn) return sayAll(warn);
@@ -328,7 +364,8 @@ async function scan(){
   }
   if(r.status === "unsure" && r.near) return sayAll(showNear(r, r.guess, read, photo));
   if(r.status === "unsure"){ $("#result").innerHTML = `<div class="card result"><span class="chip soon">NOT SURE</span><div class="say">${esc(unsure())}</div>${read}</div>`; return say(unsure()); }
-  $("#result").innerHTML = `<div class="card"><span class="chip grey">TRY AGAIN</span><p>${esc(r.message||"Something went wrong.")}</p></div>`;
+  $("#result").innerHTML = `<div class="card result"><span class="chip grey">TRY AGAIN</span><div class="say">फोटो पढ़ नहीं पाया।</div><p>${esc(r.message||"Something went wrong.")}</p><button class="main" id="retry">📷 फिर से कोशिश · Try again</button></div>`;
+  $("#retry").onclick = scan;
 }
 // ---------- "Scan me" stickers (15 Dec 2026) ----------
 // The whole medicine card is packed into the link after "#", so ANY phone camera can open it
@@ -369,7 +406,7 @@ async function fromSticker(photo){
 
 // On a laptop the space bar (or Enter) scans, so nobody has to find the mouse on stage.
 document.addEventListener("keydown", (e) => {
-  if((e.key === " " || e.key === "Enter") && $("#scan").classList.contains("on") && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); scan(); }
+  if((e.key === " " || e.key === "Enter") && $("#scan").classList.contains("on") && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); if(!e.repeat) scan(); }
 });
 
 // ---------- Setup: Dadaji's medicines ----------
@@ -444,9 +481,10 @@ $("#clearBtn").onclick = resetAdd;
 $("#cancelAdd").onclick = () => { resetAdd(); closeAdd(); };
 $("#readBtn").onclick = async () => {
   if(!aiAllowed()) return aiLimit();
-  const b=$("#readBtn"); b.disabled=true; b.textContent="🤖 Reading…";
+  const b=$("#readBtn"); b.disabled=true; b.innerHTML=`<span class="spin"></span> Reading…`;
+  $("#readMsg").textContent = "The AI is reading your photos. This can take up to 30 seconds.";
   let r; try{ r = await post("/api/look",{mode:"read", photos: await allSides(photos)}); }catch(e){ r = null; }
-  if(!r || (r.status !== "ok" && !r.guess)){ try{ r = await post("/api/read",{photos:photos.map((p)=>p.split(",")[1])}); }catch(e){ r={message:"No internet. Type the details yourself."}; } }
+  if(!r || (r.status !== "ok" && !r.guess)){ try{ r = await post("/api/read",{photos:photos.map((p)=>p.split(",")[1])}, 30000); }catch(e){ r={message:"No internet. Type the details yourself."}; } }
   b.textContent="🤖 Read with AI"; b.disabled=false;
   if(r.status==="ok") fill(r.guess); else $("#readMsg").textContent = r.message || "The AI could not read it. Type the details yourself.";
 };
@@ -501,7 +539,8 @@ function readShare(hash){
       return {...base, when:[...t[0]].map((c)=>W[c]).filter(Boolean), food:t[1], dose:t[2], expM:t[3], expY:t[4], days:[...String(t[5]||"")].map(Number)}; })}; }catch(e){ return null; }
 }
 $("#shareBtn").onclick = async () => {
-  await loadScript(CDN.qr); if(!window.qrcode) return toast("No internet: the code maker could not load.");
+  $("#shareBox").innerHTML = `<p class="small"><span class="spin"></span> Making the code…</p>`;
+  await loadScript(CDN.qr); if(!window.qrcode) $("#shareBox").innerHTML = ""; if(!window.qrcode) return toast("No internet: the code maker could not load.");
   const q = qrcode(0, "L"); q.addData(shareUrl(), "Byte"); q.make();
   $("#shareBox").innerHTML = `<div class="qrbox">${q.createSvgTag({cellSize:5, margin:2, scalable:true})}</div><p class="small">${meds.length} medicines for ${esc(who)}. Scan with Dadaji's phone camera, then tap "Yes, put them on this phone".</p>`;
 };
