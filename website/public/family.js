@@ -14,11 +14,17 @@ async function familyCall(body, ms){
   const d = await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(new Error(d.error || "failed"), {status: r.status}); return d;
 }
 // Save a moment after the last change. If the internet is off, try again when it comes back.
-let syncTimer = null, syncing = false, familyErr = 0;
+let syncTimer = null, retryTimer = null, syncing = false, familyErr = 0;
+// An answer from online is used only if nothing moved while it was on its way:
+// still the same family (dd_family) and no newer change on this phone (syncRev).
+let syncRev = 0;
+const moved = (code, rev) => code !== store.dd_family || rev !== syncRev || practice();
+function resetSync(){ clearTimeout(syncTimer); clearTimeout(retryTimer); syncRev++; familyErr = 0; }
 // Practice / stage mode (24 Dec): nothing is saved online and nothing is loaded from online,
 // so a practice tick or a switched-off bell on the laptop never reaches Dadaji's phone at home.
 const practice = () => store.dd_stage === "1";
 function setPractice(on){
+  resetSync();
   store.dd_stage = on ? "1" : "";
   if(!on && store.dd_family){ store.dd_dirty = ""; store.dd_synced = "0"; pullFamily(); } // forget the practice: the real list comes back from online
   markPractice(); drawFamily();
@@ -28,13 +34,16 @@ function markPractice(){ const c = document.getElementById("stageChip"); if(c) c
 function syncSoon(){
   if(practice()) return;
   if(!store.dd_family){ if(!meds.length) return; store.dd_family = newCode(); }
-  store.dd_dirty = "1"; clearTimeout(syncTimer); syncTimer = setTimeout(pushFamily, 1500); drawFamily();
+  syncRev++; store.dd_dirty = "1"; clearTimeout(syncTimer); syncTimer = setTimeout(pushFamily, 1500); drawFamily();
 }
 async function pushFamily(){
-  if(!store.dd_family || syncing || practice()) return; syncing = true;
-  try{ const d = await familyCall({op:"save", code: store.dd_family, data: familyData()}); store.dd_synced = d.at; store.dd_dirty = ""; familyErr = 0; }
-  catch(e){ familyErr = e.status || -1; if(e.status !== 400 && e.status !== 413) setTimeout(pushFamily, e.status === 503 ? 120000 : 20000); }
-  finally{ syncing = false; drawFamily(); }
+  const code = store.dd_family, rev = syncRev;
+  if(!code || !store.dd_dirty || syncing || practice()) return; syncing = true; clearTimeout(retryTimer);
+  let again = 1500;
+  try{ const d = await familyCall({op:"save", code, data: familyData()}, 15000);
+    if(code === store.dd_family){ store.dd_synced = d.at; familyErr = 0; if(rev === syncRev) store.dd_dirty = ""; } }
+  catch(e){ if(!moved(code, rev)){ familyErr = e.status || -1; again = e.status === 400 || e.status === 413 ? 0 : e.status === 503 ? 120000 : 20000; } }
+  finally{ syncing = false; clearTimeout(retryTimer); if(again && store.dd_family && store.dd_dirty) retryTimer = setTimeout(pushFamily, again); drawFamily(); }
 }
 function useFamilyData(d){
   const photos = Object.fromEntries(meds.map((x)=>[x.id, x.photo]));
@@ -50,24 +59,28 @@ function useFamilyData(d){
 async function pullFamily(){
   if(!store.dd_family || practice()) return;
   if(store.dd_dirty) return pushFamily();
-  try{ const d = await familyCall({op:"load", code: store.dd_family});
-    if(d.at > Number(store.dd_synced || 0)){ useFamilyData(d.data); store.dd_synced = d.at; }
-  }catch(e){ if(e.status === 404 && meds.length) syncSoon(); }
+  const code = store.dd_family, rev = syncRev;
+  try{ const d = await familyCall({op:"load", code}, 15000);
+    if(!moved(code, rev) && d.at > Number(store.dd_synced || 0)){ useFamilyData(d.data); store.dd_synced = d.at; }
+  }catch(e){ if(!moved(code, rev) && e.status === 404 && meds.length) syncSoon(); }
   drawFamily();
 }
 // ---------- joining a family: one screen that always says what is happening and what to do next ----------
 let joinRun = 0; // closing the screen, or a newer scan, makes older answers stay silent
+function endScan(){
+  if($("#joinScan").style.display === "none") return;
+  $("#joinScan").style.display = "none"; stopCam();
+  if(screen === "scan") startCam($("#v1")); else if($("#add").style.display !== "none") startCam($("#v2"));
+}
 function joinShow(html, buttons){
-  $("#joinScan").style.display = "none"; $("#joinMsg").innerHTML = html;
+  endScan(); $("#joinMsg").innerHTML = html;
   const row = $("#joinButtons"); row.innerHTML = "";
   for(const [label, run, cls] of buttons || []){ const b = document.createElement("button"); b.textContent = label; b.className = cls || "full"; b.onclick = run; row.appendChild(b); }
   $("#joinBox").style.display = "flex";
   const first = row.querySelector("button"); if(first) first.focus();
 }
 function joinClose(){
-  joinRun++; const scanning = $("#joinScan").style.display !== "none";
-  $("#joinBox").style.display = "none"; $("#joinScan").style.display = "none";
-  if(scanning){ stopCam(); if(screen === "scan") startCam($("#v1")); else if($("#add").style.display !== "none") startCam($("#v2")); }
+  joinRun++; endScan(); $("#joinBox").style.display = "none";
 }
 const listWords = () => `${meds.length} medicine${meds.length === 1 ? "" : "s"} for ${esc(who)}`;
 function showList(){ joinClose(); go("scan"); }
@@ -85,6 +98,8 @@ async function joinFamily(code){
   try{ d = await familyCall({op:"load", code}, 15000); }
   catch(e){
     if(run !== joinRun) return;
+    if(e.status === 400) return joinShow(`<b class="jt">⚠ Check the code</b><p>That is not a family code. It never has the letters O or I, or the numbers 0 or 1.</p>`, [ok]);
+    if(e.status === 503) return joinShow(`<b class="jt">⚠ Online saving is off</b><p>The list cannot be loaded right now. Nothing on this phone has changed.</p>`, [ok]);
     if(e.status === 404) return joinShow(`<b class="jt">⚠ Nothing found for this code</b><p>On the first phone press <b>📲 Show family QR</b> again, wait for the square, and scan that one.</p>`, [ok]);
     return joinShow(`<b class="jt">⚠ Could not connect</b><p>Check the internet (Wi-Fi or mobile data) on this phone, then try again. Nothing on this phone has changed.</p>`, [["🔄 Try again", () => joinFamily(code), "big"], ["Cancel", joinClose]]);
   }
@@ -94,7 +109,7 @@ async function joinFamily(code){
     return joinDone("This phone is already connected");
   }
   const connect = () => {
-    clearTimeout(syncTimer); store.dd_family = code; store.dd_dirty = ""; familyErr = 0;
+    resetSync(); store.dd_family = code; store.dd_dirty = "";
     useFamilyData(d.data); store.dd_synced = d.at; drawFamily();
   };
   if(meds.length || store.dd_family){
@@ -106,7 +121,7 @@ async function joinFamily(code){
   const before = {who, bell: typeof bellCfg !== "undefined" ? JSON.parse(JSON.stringify(bellCfg)) : null, taken: typeof taken !== "undefined" ? taken : {}};
   connect();
   joinDone("Connected!", () => {
-    clearTimeout(syncTimer); store.dd_family = ""; store.dd_synced = ""; store.dd_dirty = "";
+    resetSync(); store.dd_family = ""; store.dd_synced = ""; store.dd_dirty = "";
     meds = []; store.dd_meds = "[]"; taken = before.taken; store.dd_taken = JSON.stringify(taken);
     if(before.bell) saveBell(before.bell, true); who = store.dd_who = before.who; $("#who").value = who;
     drawFamily(); refreshAll(); joinClose(); go("scan"); toast("Removed. This phone is empty again.");
@@ -123,8 +138,9 @@ async function scanFamilyQr(){
   await loadScript(CDN.read);
   if(run !== joinRun) return;
   if(!window.jsQR){ $("#joinScan").style.display = "none"; return say(`<p>⚠ No internet: the scanner could not load. Use the phone's camera app on the QR instead, or try again.</p>`); }
-  await startCam(video); // if it fails, the camera box says why and has its own Try again button
-  if(run !== joinRun){ stopCam(); if(screen === "scan") startCam($("#v1")); return; }
+  const started = await startCam(video); // if it fails, the camera box says why and has its own Try again button
+  if(run !== joinRun) return;
+  if(!started) say(`<p>⚠ The camera did not start. You can also use the phone's camera app on the QR.</p>`);
   const canvas = document.createElement("canvas");
   (function look(){
     if(run !== joinRun) return;
@@ -151,8 +167,9 @@ async function saveForSharing(){
   if(!store.dd_family){ store.dd_family = newCode(); store.dd_dirty = "1"; }
   clearTimeout(syncTimer);
   if(!store.dd_dirty){
-    try{ const d = await familyCall({op:"load", code: store.dd_family}, 15000); if(d.at > Number(store.dd_synced || 0)){ useFamilyData(d.data); store.dd_synced = d.at; } return true; }
-    catch(e){ if(e.status !== 404) return false; store.dd_dirty = "1"; }
+    const code = store.dd_family, rev = syncRev;
+    try{ const d = await familyCall({op:"load", code}, 15000); if(!moved(code, rev) && d.at > Number(store.dd_synced || 0)){ useFamilyData(d.data); store.dd_synced = d.at; } return true; }
+    catch(e){ if(e.status !== 404 || moved(code, rev)) return false; store.dd_dirty = "1"; }
   }
   for(let i = 0; syncing && i < 75; i++) await new Promise((r)=>setTimeout(r, 200));
   await pushFamily();
@@ -197,7 +214,7 @@ $("#familyScan").onclick = () => { unlock(); scanFamilyQr(); };
 $("#familyOpen").onclick = () => joinFamily($("#familyIn").value);
 $("#familyShow").onclick = () => { if(!store.dd_family) return; $("#familyCode").textContent = niceCode(store.dd_family); clearTimeout(codeTimer);
   codeTimer = setTimeout(() => { $("#familyCode").textContent = "•••• •••• ••••"; }, SECRET_SECONDS * 1000); };
-$("#familyForget").onclick = () => { const b = $("#familyForget"); if(!confirmTwice(b)) return; delete b.dataset.sure; b.textContent = "✖ Stop on this phone"; store.dd_family = ""; store.dd_synced = ""; store.dd_dirty = ""; hideFamilySecrets(); toast("This phone no longer saves online. The medicines stay on this phone."); };
+$("#familyForget").onclick = () => { const b = $("#familyForget"); if(!confirmTwice(b)) return; delete b.dataset.sure; b.textContent = "✖ Stop on this phone"; resetSync(); store.dd_family = ""; store.dd_synced = ""; store.dd_dirty = ""; hideFamilySecrets(); toast("This phone no longer saves online. The medicines stay on this phone."); };
 $("#practiceBtn").onclick = () => setPractice(false);
 $("#practiceBtn2").onclick = () => { hideFamilySecrets(); setPractice(true); };
 function checkFamilyLink(){

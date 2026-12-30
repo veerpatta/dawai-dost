@@ -191,7 +191,8 @@ async function warm(label){
 }
 
 // ---------- camera ----------
-function stopCam(){ if(stream){ stream.getTracks().forEach((t)=>t.stop()); stream=null; } }
+let camTurn = 0; // a camera that arrives after the screen moved on is switched off at once
+function stopCam(){ camTurn++; if(stream){ stream.getTracks().forEach((t)=>t.stop()); stream=null; } }
 // Why the camera did not start, in words the family can act on (laptops: blocked in the browser, or busy in another app).
 function camTrouble(e){
   const n = e && e.name;
@@ -215,18 +216,21 @@ async function openCamera(which){
 }
 async function startCam(video){
   stopCam();
+  const turn = camTurn;
   const which = camAt >= 0 && cams[camAt] ? {deviceId:{exact:cams[camAt].deviceId}} : {facingMode:"environment"};
   video.parentElement.style.display = "";
   camNote(video, ""); video.parentElement.classList.add("starting");
   try{
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("none");
-    stream = await openCamera(which);
+    const got = await openCamera(which);
+    if(turn !== camTurn){ got.getTracks().forEach((t)=>t.stop()); video.parentElement.classList.remove("starting"); return false; }
+    stream = got;
     video.srcObject = stream; await video.play(); camNote(video, ""); video.parentElement.classList.remove("starting");
     if(!cams.length) cams = (await navigator.mediaDevices.enumerateDevices()).filter((d)=>d.kind==="videoinput");
     if(camAt < 0){ const now = stream.getVideoTracks()[0].getSettings().deviceId; camAt = Math.max(0, cams.findIndex((d)=>d.deviceId===now)); }
     document.querySelectorAll(".flip").forEach((b)=>b.style.display = cams.length > 1 ? "block" : "none");
     return true;
-  }catch(e){ video.parentElement.classList.remove("starting"); camNote(video, camTrouble(e)); return false; }
+  }catch(e){ video.parentElement.classList.remove("starting"); if(turn === camTurn) camNote(video, camTrouble(e)); return false; }
 }
 document.querySelectorAll(".flip").forEach((b)=>b.onclick = () => { if(cams.length > 1){ camAt = (camAt + 1) % cams.length; startCam($("#" + b.dataset.v)); } });
 function shrink(source, w, h, max){ const s=Math.min(1,max/Math.max(w,h)), c=document.createElement("canvas"); c.width=Math.round(w*s); c.height=Math.round(h*s); c.getContext("2d").drawImage(source,0,0,c.width,c.height); return c.toDataURL("image/jpeg",.8); }
