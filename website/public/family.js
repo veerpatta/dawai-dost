@@ -9,8 +9,8 @@ function familyData(){
   return {app:"dawai-dost", v:1, who, bell: typeof bellCfg !== "undefined" ? bellCfg : null, taken: typeof taken !== "undefined" ? taken : {},
     meds: meds.map((m)=>Object.fromEntries(FAMILY_KEYS.filter((k)=>m[k] !== undefined && m[k] !== "").map((k)=>[k, m[k]])))};
 }
-async function familyCall(body){
-  const r = await fetch("/api/family", {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body)});
+async function familyCall(body, ms){
+  const r = await fetch("/api/family", {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body), ...(ms ? {signal: timeLimit(ms)} : {})});
   const d = await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(new Error(d.error || "failed"), {status: r.status}); return d;
 }
 // Save a moment after the last change. If the internet is off, try again when it comes back.
@@ -55,50 +55,158 @@ async function pullFamily(){
   }catch(e){ if(e.status === 404 && meds.length) syncSoon(); }
   drawFamily();
 }
-async function openFamily(code){
+// ---------- joining a family: one screen that always says what is happening and what to do next ----------
+let joinRun = 0; // closing the screen, or a newer scan, makes older answers stay silent
+function joinShow(html, buttons){
+  $("#joinScan").style.display = "none"; $("#joinMsg").innerHTML = html;
+  const row = $("#joinButtons"); row.innerHTML = "";
+  for(const [label, run, cls] of buttons || []){ const b = document.createElement("button"); b.textContent = label; b.className = cls || "full"; b.onclick = run; row.appendChild(b); }
+  $("#joinBox").style.display = "flex";
+  const first = row.querySelector("button"); if(first) first.focus();
+}
+function joinClose(){
+  joinRun++; const scanning = $("#joinScan").style.display !== "none";
+  $("#joinBox").style.display = "none"; $("#joinScan").style.display = "none";
+  if(scanning){ stopCam(); if(screen === "scan") startCam($("#v1")); else if($("#add").style.display !== "none") startCam($("#v2")); }
+}
+const listWords = () => `${meds.length} medicine${meds.length === 1 ? "" : "s"} for ${esc(who)}`;
+function showList(){ joinClose(); go("scan"); }
+function joinDone(title, undo){
+  joinShow(`<b class="jt ok-t">✅ ${title}</b><p><b>${listWords()}</b> on this phone.</p><p class="small">A change on one phone reaches the other when the app is opened there.</p>`,
+    [["👀 Show the medicines", showList, "big"], ...(undo ? [["✖ Not my family? Remove them", undo]] : [])]);
+}
+async function joinFamily(code){
   code = String(code||"").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if(code.length !== 12) return toast("The family code has 12 letters and numbers.");
-  toast("⏳ Opening the family's medicines…");
-  try{ const d = await familyCall({op:"load", code}); store.dd_family = code; useFamilyData(d.data); store.dd_synced = d.at; store.dd_dirty = "";
-    toast(`Opened ${meds.length} medicines for ${who}.`); }
-  catch(e){ toast(e.status === 404 ? "No medicines are saved with that code." : "Could not reach the internet. Try again."); }
-  drawFamily();
+  const run = ++joinRun, ok = ["OK", joinClose, "big"];
+  if(code.length !== 12) return joinShow(`<b class="jt">⚠ That code is not complete</b><p>A family code has 12 letters and numbers. Check it and try again.</p>`, [ok]);
+  if(practice()) return joinShow(`<b class="jt">🎭 Practice mode is on</b><p>Nothing is loaded from online in practice mode. Leave practice mode in ⚙️ Setup, then scan again.</p>`, [ok]);
+  joinShow(`<b class="jt"><span class="spin"></span> Connecting…</b><p>Getting the family's medicines. Please wait.</p>`, [["Cancel", joinClose]]);
+  let d;
+  try{ d = await familyCall({op:"load", code}, 15000); }
+  catch(e){
+    if(run !== joinRun) return;
+    if(e.status === 404) return joinShow(`<b class="jt">⚠ Nothing found for this code</b><p>On the first phone press <b>📲 Show family QR</b> again, wait for the square, and scan that one.</p>`, [ok]);
+    return joinShow(`<b class="jt">⚠ Could not connect</b><p>Check the internet (Wi-Fi or mobile data) on this phone, then try again. Nothing on this phone has changed.</p>`, [["🔄 Try again", () => joinFamily(code), "big"], ["Cancel", joinClose]]);
+  }
+  if(run !== joinRun) return;
+  if(store.dd_family === code){
+    if(!store.dd_dirty && d.at > Number(store.dd_synced || 0)){ useFamilyData(d.data); store.dd_synced = d.at; }
+    return joinDone("This phone is already connected");
+  }
+  const connect = () => {
+    clearTimeout(syncTimer); store.dd_family = code; store.dd_dirty = ""; familyErr = 0;
+    useFamilyData(d.data); store.dd_synced = d.at; drawFamily();
+  };
+  if(meds.length || store.dd_family){
+    const theirs = (d.data.meds || []).length;
+    return joinShow(`<b class="jt">Replace the list on this phone?</b><p>This phone has <b>${listWords()}</b>. The family's list has <b>${theirs} medicine${theirs === 1 ? "" : "s"}</b> for ${esc(d.data.who || who)}.</p><p class="small">Joining removes this phone's list and shows the family's list.</p>`,
+      [["✔ Replace and connect", () => { connect(); joinDone("Connected!"); }, "big"], ["Keep my list", joinClose]]);
+  }
+  // An empty phone has nothing to lose, so it connects at once, with a way back.
+  const before = {who, bell: typeof bellCfg !== "undefined" ? JSON.parse(JSON.stringify(bellCfg)) : null, taken: typeof taken !== "undefined" ? taken : {}};
+  connect();
+  joinDone("Connected!", () => {
+    clearTimeout(syncTimer); store.dd_family = ""; store.dd_synced = ""; store.dd_dirty = "";
+    meds = []; store.dd_meds = "[]"; taken = before.taken; store.dd_taken = JSON.stringify(taken);
+    if(before.bell) saveBell(before.bell, true); who = store.dd_who = before.who; $("#who").value = who;
+    drawFamily(); refreshAll(); joinClose(); go("scan"); toast("Removed. This phone is empty again.");
+  });
+}
+// Scan the other phone's QR with this app's own camera (the phone's camera app works too).
+async function scanFamilyQr(){
+  if(practice()) return joinFamily("000000000000"); // says why
+  const run = ++joinRun;
+  if(typeof live !== "undefined" && live) stopLive();
+  joinShow(`<p><span class="spin"></span> Starting the camera…</p>`, [["Cancel", joinClose]]);
+  $("#joinScan").style.display = "block";
+  const video = $("#v4"), say = (t) => { if($("#joinMsg").innerHTML !== t) $("#joinMsg").innerHTML = t; };
+  await loadScript(CDN.read);
+  if(run !== joinRun) return;
+  if(!window.jsQR){ $("#joinScan").style.display = "none"; return say(`<p>⚠ No internet: the scanner could not load. Use the phone's camera app on the QR instead, or try again.</p>`); }
+  await startCam(video); // if it fails, the camera box says why and has its own Try again button
+  if(run !== joinRun){ stopCam(); if(screen === "scan") startCam($("#v1")); return; }
+  const canvas = document.createElement("canvas");
+  (function look(){
+    if(run !== joinRun) return;
+    if(video.videoWidth && stream){
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      const g = canvas.getContext("2d", {willReadFrequently:true}); g.drawImage(video, 0, 0);
+      const hit = jsQR(g.getImageData(0,0,canvas.width,canvas.height).data, canvas.width, canvas.height);
+      const m = hit && hit.data.match(/#family=([A-Za-z0-9-]+)/);
+      if(m){ joinClose(); return joinFamily(m[1]); }
+      say(hit && hit.data ? `<p>⚠ That is a different QR. Scan the one from <b>📲 Show family QR</b>.</p>` : `<p>🔍 Looking for the QR…</p>`);
+    }
+    setTimeout(look, 250);
+  })();
+}
+// ---------- showing this family's QR ----------
+let qrTimer = null, codeTimer = null, qrRun = 0;
+const SECRET_SECONDS = 20; // the screen may be seen by others (on stage: by the hall's cameras), and the code opens the list
+function hideFamilySecrets(){
+  qrRun++; clearInterval(qrTimer); clearTimeout(codeTimer);
+  $("#familyQr").innerHTML = ""; $("#familyCode").textContent = "•••• •••• ••••"; $("#familyLink").disabled = false; drawFamily();
+}
+// The other phone can only load what is already online, so save (or check) first.
+async function saveForSharing(){
+  if(!store.dd_family){ store.dd_family = newCode(); store.dd_dirty = "1"; }
+  clearTimeout(syncTimer);
+  if(!store.dd_dirty){
+    try{ const d = await familyCall({op:"load", code: store.dd_family}, 15000); if(d.at > Number(store.dd_synced || 0)){ useFamilyData(d.data); store.dd_synced = d.at; } return true; }
+    catch(e){ if(e.status !== 404) return false; store.dd_dirty = "1"; }
+  }
+  for(let i = 0; syncing && i < 75; i++) await new Promise((r)=>setTimeout(r, 200));
+  await pushFamily();
+  return !store.dd_dirty;
+}
+async function showFamilyQr(){
+  hideFamilySecrets();
+  const run = qrRun, box = $("#familyQr"), btn = $("#familyLink");
+  const failed = (text) => { btn.disabled = false; box.innerHTML = `<p class="practice">⚠ ${text}</p>`; };
+  btn.disabled = true; box.innerHTML = `<p><span class="spin"></span> Saving the list online…</p>`;
+  const saved = await saveForSharing(); drawFamily(); if(run !== qrRun) return;
+  if(!saved) return failed(familyErr === 503 ? "Online saving is not switched on yet, so there is no QR. Use Save to a file below." : "Could not save the list online. Check the internet, then press Show family QR again.");
+  await loadScript(CDN.qr); if(run !== qrRun) return;
+  if(!window.qrcode) return failed("No internet: the QR could not be made. Check the internet, then press Show family QR again.");
+  const q = qrcode(0, "M"); q.addData(location.origin + "/#family=" + store.dd_family, "Byte"); q.make();
+  $("#toast").style.display = "none"; // a message bubble must not cover the square
+  let left = SECRET_SECONDS;
+  box.innerHTML = `<p><b>✅ Ready. Now take the other phone:</b></p><ol class="steps"><li>Open its <b>Camera</b>.</li><li>Point it at this square.</li><li>Tap the link that appears.</li></ol><p class="small">It connects and shows <b>✅ Connected</b>.</p><div class="qrbox">${q.createSvgTag({cellSize:5, margin:2, scalable:true})}</div><p class="small">Hides in <b id="qrLeft">${left}</b> seconds, to keep it private.</p>`;
+  btn.disabled = false;
+  box.scrollIntoView({behavior:"smooth", block:"nearest"});
+  qrTimer = setInterval(() => {
+    if(--left > 0){ $("#qrLeft").textContent = left; return; }
+    clearInterval(qrTimer); box.innerHTML = `<p class="small">QR hidden. Press <b>📲 Show family QR</b> to see it again.</p>`;
+  }, 1000);
 }
 function drawFamily(){
-  const box = $("#familyBox"); if(!box) return;
-  const c = store.dd_family;
-  box.innerHTML = c
-    ? `<p>Family code: <b class="code" id="familyCode">•••• •••• ••••</b> <button id="familyShow" class="codeshow">👁 Show</button></p><p class="small">${!store.dd_dirty ? "✔ Saved online" : familyErr === 503 ? "⚠ Online saving is not switched on yet. The medicines are safe on this phone" : familyErr ? "⏳ Not saved online yet (no internet?). It tries again by itself" : "⏳ Saving…"}. On any other phone or laptop: open Dawai Dost → Setup → type this code. Keep it private: whoever has it can see the medicines.</p>
-       <div class="row two"><button id="familyLink">🔗 Show as QR code</button><button id="familyForget">✖ Stop on this phone</button></div><div id="familyQr"></div>`
-    : `<p class="small">Saved online as soon as you add a medicine. You get a family code to open the same list on any phone or laptop.</p>`;
-  box.insertAdjacentHTML("afterbegin", practice()
-    ? `<p class="practice">🎭 <b>Practice mode is on.</b> Ticks and changes stay on this device only and are not saved online. Leaving it brings back the real list from online.</p><button id="practiceBtn">✔ Leave practice mode</button>`
-    : "");
-  box.insertAdjacentHTML("beforeend", `<button id="practiceBtn2" class="small" style="margin-top:8px;${practice() ? "display:none" : ""}">🎭 Practice / stage mode (nothing saved online, no auto bell)</button>`);
-  if($("#practiceBtn")) $("#practiceBtn").onclick = () => setPractice(false);
-  $("#practiceBtn2").onclick = () => setPractice(true);
-  box.insertAdjacentHTML("beforeend", `<div class="row two" style="margin-top:8px"><input id="familyIn" placeholder="Family code" autocomplete="off" autocapitalize="characters"><button id="familyOpen">📥 Open</button></div>`);
-  $("#familyOpen").onclick = () => openFamily($("#familyIn").value);
-  if(c){
-    // Hidden by default: on stage the screen is seen by the hall's cameras, and the code opens the list.
-    $("#familyShow").onclick = () => { $("#familyCode").textContent = niceCode(c); clearTimeout(window.familyHide);
-      window.familyHide = setTimeout(() => { const e = $("#familyCode"); if(e) e.textContent = "•••• •••• ••••"; const q = $("#familyQr"); if(q) q.innerHTML = ""; }, 20000); };
-    $("#familyLink").onclick = async () => { clearTimeout(window.familyHide); window.familyHide = setTimeout(() => { const q = $("#familyQr"); if(q) q.innerHTML = ""; const e = $("#familyCode"); if(e) e.textContent = "•••• •••• ••••"; }, 20000); await loadScript(CDN.qr); if(!window.qrcode) return toast("No internet: the code maker could not load.");
-      const q = qrcode(0, "M"); q.addData(location.origin + "/#family=" + c, "Byte"); q.make();
-      $("#familyQr").innerHTML = `<div class="qrbox">${q.createSvgTag({cellSize:5, margin:2, scalable:true})}</div><p class="small">Scan with the other phone's camera.</p>`; };
-    $("#familyForget").onclick = () => { if(!confirmTwice($("#familyForget"))) return; store.dd_family = ""; store.dd_synced = ""; store.dd_dirty = ""; drawFamily(); toast("This phone no longer saves online. The medicines stay on this phone."); };
-  }
+  if(!$("#familyState")) return;
+  const c = store.dd_family, p = practice();
+  $("#familyState").textContent = p ? "Practice mode: the family QR is off."
+    : !c && !meds.length ? "First add a medicine here. Then show the QR to the other phone. If the family already has a list, scan their QR instead."
+    : (!c ? "" : !store.dd_dirty ? "✔ Saved online. " : familyErr === 503 ? "⚠ Online saving is not switched on yet. The medicines are safe on this phone. " : familyErr ? "⏳ Not saved online yet (no internet?). It tries again by itself. " : "⏳ Saving… ")
+      + "The other phone scans one QR and gets the same medicines. Only show it to your family.";
+  if(p || (!c && !meds.length)) $("#familyLink").disabled = true; else if(!$("#familyQr .spin")) $("#familyLink").disabled = false;
+  $("#familyCodeRow").style.display = c ? "" : "none";
+  $("#familyForget").style.display = c ? "" : "none";
+  $("#practiceOn").style.display = p ? "" : "none";
+  $("#practiceBtn2").style.display = p ? "none" : "";
 }
-function confirmTwice(b){ if(b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = "Tap again to stop"; setTimeout(()=>{ delete b.dataset.sure; drawFamily(); }, 4000); return false; }
+function confirmTwice(b){ if(b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = "Tap again to stop"; setTimeout(()=>{ delete b.dataset.sure; b.textContent = "✖ Stop on this phone"; }, 4000); return false; }
+$("#familyLink").onclick = showFamilyQr;
+$("#familyScan").onclick = () => { unlock(); scanFamilyQr(); };
+$("#familyOpen").onclick = () => joinFamily($("#familyIn").value);
+$("#familyShow").onclick = () => { if(!store.dd_family) return; $("#familyCode").textContent = niceCode(store.dd_family); clearTimeout(codeTimer);
+  codeTimer = setTimeout(() => { $("#familyCode").textContent = "•••• •••• ••••"; }, SECRET_SECONDS * 1000); };
+$("#familyForget").onclick = () => { const b = $("#familyForget"); if(!confirmTwice(b)) return; delete b.dataset.sure; b.textContent = "✖ Stop on this phone"; store.dd_family = ""; store.dd_synced = ""; store.dd_dirty = ""; hideFamilySecrets(); toast("This phone no longer saves online. The medicines stay on this phone."); };
+$("#practiceBtn").onclick = () => setPractice(false);
+$("#practiceBtn2").onclick = () => { hideFamilySecrets(); setPractice(true); };
 function checkFamilyLink(){
   const m = location.hash.match(/#family=([A-Za-z0-9-]+)/); if(!m) return false;
   history.replaceState(null, "", location.pathname);
-  const bar = $("#shareBar"); bar.style.display = "block";
-  bar.innerHTML = `☁️ Open the family's medicines saved online on this device? <button id="famYes">✔ Yes, open them</button> <button id="famNo">No</button>`;
-  $("#famYes").onclick = async () => { bar.style.display = "none"; await openFamily(m[1]); go("scan"); };
-  $("#famNo").onclick = () => { bar.style.display = "none"; };
+  joinFamily(m[1]);
   return true;
 }
+addEventListener("hashchange", checkFamilyLink); // the app may already be open in the tab the camera uses
 addEventListener("online", () => { if(store.dd_dirty) pushFamily(); });
 markPractice();
 document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") pullFamily(); });
