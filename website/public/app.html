@@ -37,7 +37,7 @@ function weakNet(){
     <p>Set this up for your grandparent in 5 minutes. It is free, and their list stays theirs.</p>
     <ol><li>Tap the green button.</li><li>Show each medicine strip to the camera, or just say it aloud.</li><li>Choose when they take it.</li><li>Give the phone to them. They only press the yellow button.</li></ol>
     <button class="big" id="welcomeGo">⚙️ Set up for my grandparent</button>
-    <div class="small">Already set up on another phone? Tap the button and type the family code.</div>
+    <button id="welcomeScan" class="full">📷 Already set up on another phone? Scan its family QR</button>
   </div>
   <div id="now" class="card nowcard"></div>
   <div class="cols">
@@ -114,16 +114,25 @@ function weakNet(){
   </div>
 
   <div class="card" id="familyCard">
-    <b>☁️ Saved online, open anywhere</b>
-    <div id="familyBox"></div>
+    <b>📲 Same medicines on another phone</b>
+    <p class="small" id="familyState" role="status"></p>
+    <button class="big" id="familyLink">📲 Show family QR</button>
+    <div id="familyQr" aria-live="polite"></div>
+    <button id="familyScan" class="full">📷 Got a QR? Scan it with this phone</button>
+    <details id="familyMore">
+      <summary>No QR? Use the family code</summary>
+      <p id="familyCodeRow">Family code: <b class="code" id="familyCode">•••• •••• ••••</b> <button id="familyShow" class="codeshow">👁 Show</button></p>
+      <p class="small">On the other phone: Setup → No QR? Use the family code → type it → Open. Keep it private: whoever has it can see and change the medicines.</p>
+      <div class="row two"><input id="familyIn" placeholder="Family code" aria-label="Family code" autocomplete="off" autocapitalize="characters"><button id="familyOpen">📥 Open</button></div>
+      <button id="familyForget" class="full">✖ Stop on this phone</button>
+    </details>
+    <div id="practiceOn" style="display:none"><p class="practice">🎭 <b>Practice mode is on.</b> Ticks and changes stay on this device only and are not saved online. Leaving it brings back the real list from online.</p><button id="practiceBtn">✔ Leave practice mode</button></div>
+    <button id="practiceBtn2" class="small" style="margin-top:8px">🎭 Practice / stage mode (nothing saved online, no auto bell)</button>
   </div>
 
   <div class="card" id="shareCard">
-    <b>📲 Put it on Dadaji's phone</b>
-    <p class="small">Open Dawai Dost on Dadaji's phone and scan this code with its camera: all medicines, times and bells copy over. No account, no server.</p>
-    <button class="main" id="shareBtn" style="width:100%">📲 Show the code</button>
-    <div id="shareBox"></div>
-    <p class="small" style="margin-top:12px"><b>💾 Keep a copy, or move it to a laptop</b><br>Saves all medicines, times, the small print and bells in one file on this phone. Send it to the laptop privately, then press Open there. It never goes to our server.</p>
+    <b>💾 Keep a copy, or move it to a laptop</b>
+    <p class="small">Saves all medicines, times, the small print and bells in one file on this phone. Send it to the laptop privately, then press Open there. It never goes to our server.</p>
     <div class="row two"><button id="fileSave">💾 Save to a file</button><button id="fileOpen">📂 Open a file</button></div>
     <input type="file" id="fileIn" accept=".json,application/json" style="display:none">
   </div>
@@ -138,7 +147,7 @@ function weakNet(){
     <div class="row" style="margin-top:10px"><button id="stickers">🖨️ "Scan me" stickers</button><button id="warm">⚡ Prepare all voices</button><button id="qrCard">🖨️ QR card: open the app</button></div>
     <div class="small" id="warmMsg" style="margin-top:8px"></div>
     <div id="costCard" style="margin-top:12px"><b>💰 AI kharcha</b> <span class="small">how much the AI costs, in rupees</span><div id="costBox"></div></div>
-    <p class="note">Medicines are saved only on this device.</p>
+    <p class="note">Medicine photos stay on this phone only.</p>
   </details>
 
   <button class="big" id="backBtn">👴 Back to Dadaji's screen</button>
@@ -166,6 +175,12 @@ function weakNet(){
   <button class="yes" id="bellYes">✔ हाँ, ले ली</button>
   <button id="bellLater">⏰ 10 मिनट बाद याद दिलाना</button>
   <span class="small heard" id="bellHeard"></span>
+</div></div>
+<!-- joining a family: scanning, connecting, connected, or what went wrong -->
+<div id="joinBox" class="sheet" style="display:none" role="dialog" aria-modal="true" aria-label="Family connection"><div class="sheetbox join">
+  <div id="joinScan" style="display:none"><b class="jt">📷 Point at the family QR</b><p class="small">On the other phone: ⚙️ Setup → 📲 Show family QR.</p><div class="cam"><video id="v4" playsinline muted></video><div class="frame"></div></div></div>
+  <div id="joinMsg" aria-live="assertive"></div>
+  <div id="joinButtons"></div>
 </div></div>
 <div id="voice" class="voice" role="status"></div>
 <div id="toast" role="status"></div>

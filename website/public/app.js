@@ -191,7 +191,8 @@ async function warm(label){
 }
 
 // ---------- camera ----------
-function stopCam(){ if(stream){ stream.getTracks().forEach((t)=>t.stop()); stream=null; } }
+let camTurn = 0; // a camera that arrives after the screen moved on is switched off at once
+function stopCam(){ camTurn++; if(stream){ stream.getTracks().forEach((t)=>t.stop()); stream=null; } }
 // Why the camera did not start, in words the family can act on (laptops: blocked in the browser, or busy in another app).
 function camTrouble(e){
   const n = e && e.name;
@@ -215,18 +216,21 @@ async function openCamera(which){
 }
 async function startCam(video){
   stopCam();
+  const turn = camTurn;
   const which = camAt >= 0 && cams[camAt] ? {deviceId:{exact:cams[camAt].deviceId}} : {facingMode:"environment"};
   video.parentElement.style.display = "";
   camNote(video, ""); video.parentElement.classList.add("starting");
   try{
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("none");
-    stream = await openCamera(which);
+    const got = await openCamera(which);
+    if(turn !== camTurn){ got.getTracks().forEach((t)=>t.stop()); video.parentElement.classList.remove("starting"); return false; }
+    stream = got;
     video.srcObject = stream; await video.play(); camNote(video, ""); video.parentElement.classList.remove("starting");
     if(!cams.length) cams = (await navigator.mediaDevices.enumerateDevices()).filter((d)=>d.kind==="videoinput");
     if(camAt < 0){ const now = stream.getVideoTracks()[0].getSettings().deviceId; camAt = Math.max(0, cams.findIndex((d)=>d.deviceId===now)); }
     document.querySelectorAll(".flip").forEach((b)=>b.style.display = cams.length > 1 ? "block" : "none");
     return true;
-  }catch(e){ video.parentElement.classList.remove("starting"); camNote(video, camTrouble(e)); return false; }
+  }catch(e){ video.parentElement.classList.remove("starting"); if(turn === camTurn) camNote(video, camTrouble(e)); return false; }
 }
 document.querySelectorAll(".flip").forEach((b)=>b.onclick = () => { if(cams.length > 1){ camAt = (camAt + 1) % cams.length; startCam($("#" + b.dataset.v)); } });
 function shrink(source, w, h, max){ const s=Math.min(1,max/Math.max(w,h)), c=document.createElement("canvas"); c.width=Math.round(w*s); c.height=Math.round(h*s); c.getContext("2d").drawImage(source,0,0,c.width,c.height); return c.toDataURL("image/jpeg",.8); }
@@ -406,7 +410,7 @@ async function fromSticker(photo){
 
 // On a laptop the space bar (or Enter) scans, so nobody has to find the mouse on stage.
 document.addEventListener("keydown", (e) => {
-  if((e.key === " " || e.key === "Enter") && $("#scan").classList.contains("on") && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); if(!e.repeat) scan(); }
+  if((e.key === " " || e.key === "Enter") && $("#joinBox").style.display === "none" && $("#scan").classList.contains("on") && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName)){ e.preventDefault(); if(!e.repeat) scan(); }
 });
 
 // ---------- Setup: Dadaji's medicines ----------
@@ -510,26 +514,20 @@ function go(name){
   if(typeof live !== "undefined" && live) stopLive(); // leaving a screen ends its live call
   stopCam(); window.scrollTo(0,0);
   if(name==="scan"){ $("#result").innerHTML = IDLE; startCam($("#v1")); drawToday(); }
-  if(name==="setup"){ closeAdd(); drawShelf(); drawSetTT(); drawCost(); drawBells(); drawFamily(); $("#shareBox").innerHTML = ""; }
+  if(name==="setup"){ closeAdd(); drawShelf(); drawSetTT(); drawCost(); drawBells(); drawFamily(); }
+  if(typeof hideFamilySecrets === "function") hideFamilySecrets();
 }
 function openAdd(){ $("#add").style.display = "block"; startCam($("#v2")); $("#add").scrollIntoView({behavior:"smooth"}); }
 function closeAdd(){ $("#add").style.display = "none"; if(screen==="setup") stopCam(); }
 $("#modeBtn").onclick = () => { unlock(); go(screen === "setup" ? "scan" : "setup"); };
 $("#backBtn").onclick = () => { unlock(); go("scan"); };
 if($("#welcomeGo")) $("#welcomeGo").onclick = () => { unlock(); go("setup"); };
+if($("#welcomeScan")) $("#welcomeScan").onclick = () => { unlock(); scanFamilyQr(); };
 $("#openAdd").onclick = openAdd;
 function aiLimit(){ toast("Today's " + AI_PER_DAY + " AI reads on this phone are used up. Tap the medicine in Setup, or use a Scan-me sticker."); }
 
-// ---------- send everything to Dadaji's phone (the list travels inside the QR code) ----------
-const b64url = (str) => { const bytes = new TextEncoder().encode(str); let bin = ""; bytes.forEach((b)=>bin += String.fromCharCode(b)); return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); };
+// ---------- old "copy the list" QR codes (until 30 Dec) still open here. New phones now join with the family QR (family.js). ----------
 const unb64url = (b) => { b = b.replace(/-/g,"+").replace(/_/g,"/"); return new TextDecoder().decode(Uint8Array.from(atob(b + "===".slice((b.length+3)%4)), (c)=>c.charCodeAt(0))); };
-function shareUrl(){
-  // A starter medicine is sent as its id only (both phones know the starter list), so the code stays small.
-  const isStarter = (m) => (cfg.starter||[]).concat(SAMPLE_EXTRA).some((x)=>x.id===m.id && x.name===m.name && (x.strength||"")===(m.strength||"") && (x.use||"")===(m.use||""));
-  const tail = (m) => [(m.when||[]).map((t)=>t[0]).join(""), m.food||"", m.dose||"", m.expM||0, m.expY||0, (m.days||[]).join("")];
-  const list = meds.map((m)=> isStarter(m) ? [m.id, ...tail(m)] : [m.id, m.name, m.strength||"", m.use||"", ...tail(m), ...(m.salt ? [String(m.salt).slice(0,120)] : [])]);
-  return location.origin + "/#set=" + b64url(JSON.stringify({w:who, m:list, b:SLOTS.map((t)=>bellCfg.t[t]).join(","), o:bellCfg.on ? 1 : 0}));
-}
 function readShare(hash){
   // A starter row is [id, ...6 tail values] (7 long; 6 in older codes); a full row has name, strength, use too.
   try{ const d = JSON.parse(unb64url(hash)); const W = {M:"Morning", A:"Afternoon", E:"Evening", N:"Night"};
@@ -538,12 +536,6 @@ function readShare(hash){
       const t = starter ? r.slice(1) : r.slice(4);
       return {...base, when:[...t[0]].map((c)=>W[c]).filter(Boolean), food:t[1], dose:t[2], expM:t[3], expY:t[4], days:[...String(t[5]||"")].map(Number)}; })}; }catch(e){ return null; }
 }
-$("#shareBtn").onclick = async () => {
-  $("#shareBox").innerHTML = `<p class="small"><span class="spin"></span> Making the code…</p>`;
-  await loadScript(CDN.qr); if(!window.qrcode) $("#shareBox").innerHTML = ""; if(!window.qrcode) return toast("No internet: the code maker could not load.");
-  const q = qrcode(0, "L"); q.addData(shareUrl(), "Byte"); q.make();
-  $("#shareBox").innerHTML = `<div class="qrbox">${q.createSvgTag({cellSize:5, margin:2, scalable:true})}</div><p class="small">${meds.length} medicines for ${esc(who)}. Scan with Dadaji's phone camera, then tap "Yes, put them on this phone".</p>`;
-};
 // Save the whole timetable to a file on this phone, and open it on another device (the finale laptop).
 // The file stays with the family: it is never sent to our server.
 const FILE_KEYS = ["id","name","strength","salt","use","when","days","food","dose","expM","expY","insideAt"];
